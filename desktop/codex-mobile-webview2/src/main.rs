@@ -224,7 +224,7 @@ fn mime_type_for_path(path: &Path) -> &'static str {
     match path.extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
-        "gif" => image/gif",
+        "gif" => "image/gif",
         "webp" => "image/webp",
         "svg" => "image/svg+xml",
         "pdf" => "application/pdf",
@@ -241,7 +241,7 @@ fn mime_type_for_path(path: &Path) -> &'static str {
 }
 
 fn read_dropped_files(paths: Vec<PathBuf>) -> Result<Vec<DroppedFile>, String> {
-    let files: Vec<PathBuf> = paths.into_iter().filter(|path\| path.is_file()).collect();
+    let files: Vec<PathBuf> = paths.into_iter().filter(|path| path.is_file()).collect();
     if files.is_empty() {
         return Err("只支持拖入文件，不支持文件夹".to_string());
     }
