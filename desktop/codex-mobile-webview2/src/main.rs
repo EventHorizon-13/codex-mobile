@@ -8,7 +8,7 @@ use winit::{
     dpi::{LogicalPosition, LogicalSize},
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
-    window::{Icon, Window, WindowId},
+    window::{Icon, Window, WindowId, WindowLevel},
 };
 use wry::{http::Request, DragDropEvent, Rect, WebContext, WebViewBuilder};
 
@@ -34,8 +34,15 @@ const ZOOM_SHORTCUT_SCRIPT: &str = r#"
   };
   const send = action => window.ipc?.postMessage(action);
   window.addEventListener('keydown', event => {
-    if (!event.ctrlKey || event.altKey || event.metaKey) return;
-    const key = event.key;
+    const key = event.key.toLowerCase();
+    if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && key === 't') {
+      if (event.repeat) return;
+      event.preventDefault();
+      event.stopPropagation();
+      send('toggle-always-on-top');
+      return;
+    }
+    if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
     let action = '';
     if (key === '+' || key === '=') action = 'zoom-in';
     else if (key === '-' || key === '_') action = 'zoom-out';
@@ -135,6 +142,7 @@ enum ZoomAction {
 #[derive(Debug, Clone)]
 enum UserEvent {
     Zoom(ZoomAction),
+    ToggleAlwaysOnTop,
     Files(Vec<DroppedFile>),
     DropError(String),
 }
@@ -153,6 +161,7 @@ struct WindowPrefs {
     width: u32,
     height: u32,
     maximized: bool,
+    always_on_top: bool,
     zoom: f64,
 }
 
@@ -162,6 +171,7 @@ impl Default for WindowPrefs {
             width: INITIAL_WIDTH as u32,
             height: INITIAL_HEIGHT as u32,
             maximized: false,
+            always_on_top: false,
             zoom: 1.0,
         }
     }
@@ -214,7 +224,7 @@ fn mime_type_for_path(path: &Path) -> &'static str {
     match path.extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
+        "gif" => image/gif",
         "webp" => "image/webp",
         "svg" => "image/svg+xml",
         "pdf" => "application/pdf",
@@ -231,7 +241,7 @@ fn mime_type_for_path(path: &Path) -> &'static str {
 }
 
 fn read_dropped_files(paths: Vec<PathBuf>) -> Result<Vec<DroppedFile>, String> {
-    let files: Vec<PathBuf> = paths.into_iter().filter(|path| path.is_file()).collect();
+    let files: Vec<PathBuf> = paths.into_iter().filter(|path\| path.is_file()).collect();
     if files.is_empty() {
         return Err("只支持拖入文件，不支持文件夹".to_string());
     }
@@ -263,11 +273,22 @@ fn adjust_zoom(current: f64, action: ZoomAction) -> f64 {
     (next * 10.0).round().clamp(ZOOM_MIN * 10.0, ZOOM_MAX * 10.0) / 10.0
 }
 
-fn window_title(zoom: f64) -> String {
-    if (zoom - 1.0).abs() < 0.001 {
-        WINDOW_TITLE.to_string()
+fn window_title(zoom: f64, always_on_top: bool) -> String {
+    let mut title = WINDOW_TITLE.to_string();
+    if (zoom - 1.0).abs() >= 0.001 {
+        title.push_str(&format!(" · {}%", (zoom * 100.0).round() as i32));
+    }
+    if always_on_top {
+        title.push_str(" · 置顶");
+    }
+    title
+}
+
+fn window_level(always_on_top: bool) -> WindowLevel {
+    if always_on_top {
+        WindowLevel::AlwaysOnTop
     } else {
-        format!("{WINDOW_TITLE} · {}%", (zoom * 100.0).round() as i32)
+        WindowLevel::Normal
     }
 }
 
@@ -329,7 +350,16 @@ impl App {
             let _ = webview.zoom(self.prefs.zoom);
         }
         if let Some(window) = &self.window {
-            window.set_title(&window_title(self.prefs.zoom));
+            window.set_title(&window_title(self.prefs.zoom, self.prefs.always_on_top));
+        }
+        self.save_preferences();
+    }
+
+    fn toggle_always_on_top(&mut self) {
+        self.prefs.always_on_top = !self.prefs.always_on_top;
+        if let Some(window) = &self.window {
+            window.set_window_level(window_level(self.prefs.always_on_top));
+            window.set_title(&window_title(self.prefs.zoom, self.prefs.always_on_top));
         }
         self.save_preferences();
     }
@@ -343,9 +373,10 @@ impl ApplicationHandler<UserEvent> for App {
 
         let initial_size = LogicalSize::new(self.prefs.width as f64, self.prefs.height as f64);
         let attributes = Window::default_attributes()
-            .with_title(window_title(self.prefs.zoom))
+            .with_title(window_title(self.prefs.zoom, self.prefs.always_on_top))
             .with_inner_size(initial_size)
             .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT))
+            .with_window_level(window_level(self.prefs.always_on_top))
             .with_window_icon(load_window_icon());
         let window = event_loop
             .create_window(attributes)
@@ -354,13 +385,14 @@ impl ApplicationHandler<UserEvent> for App {
         let mut web_context = WebContext::new(Some(self.profile_dir.clone()));
         let proxy = self.proxy.clone();
         let ipc_handler = move |request: Request<String>| {
-            let action = match request.body().as_str() {
-                "zoom-in" => ZoomAction::In,
-                "zoom-out" => ZoomAction::Out,
-                "zoom-reset" => ZoomAction::Reset,
+            let event = match request.body().as_str() {
+                "toggle-always-on-top" => UserEvent::ToggleAlwaysOnTop,
+                "zoom-in" => UserEvent::Zoom(ZoomAction::In),
+                "zoom-out" => UserEvent::Zoom(ZoomAction::Out),
+                "zoom-reset" => UserEvent::Zoom(ZoomAction::Reset),
                 _ => return,
             };
-            let _ = proxy.send_event(UserEvent::Zoom(action));
+            let _ = proxy.send_event(event);
         };
         let drop_proxy = self.proxy.clone();
         let drag_drop_handler = move |event: DragDropEvent| {
@@ -430,6 +462,7 @@ impl ApplicationHandler<UserEvent> for App {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Zoom(action) => self.apply_zoom(action),
+            UserEvent::ToggleAlwaysOnTop => self.toggle_always_on_top(),
             UserEvent::Files(files) => {
                 if let Some(webview) = &self.webview {
                     match serde_json::to_string(&files) {
@@ -486,8 +519,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        adjust_zoom, mime_type_for_path, resolve_url, window_title, ZoomAction, DEFAULT_URL,
-        ZOOM_MAX, ZOOM_MIN,
+        adjust_zoom, mime_type_for_path, resolve_url, window_title, WindowPrefs, ZoomAction,
+        DEFAULT_URL, ZOOM_MAX, ZOOM_MIN,
     };
     use std::path::Path;
 
@@ -516,8 +549,27 @@ mod tests {
 
     #[test]
     fn non_default_zoom_is_visible_in_the_title() {
-        assert_eq!(window_title(1.0), "Codex Chat Mobile");
-        assert_eq!(window_title(1.2), "Codex Chat Mobile · 120%");
+        assert_eq!(window_title(1.0, false), "Codex Chat Mobile");
+        assert_eq!(window_title(1.2, false), "Codex Chat Mobile · 120%");
+    }
+
+    #[test]
+    fn always_on_top_is_visible_and_defaults_to_disabled() {
+        assert_eq!(window_title(1.0, true), "Codex Chat Mobile · 置顶");
+        assert_eq!(
+            window_title(1.2, true),
+            "Codex Chat Mobile · 120% · 置顶"
+        );
+        let prefs: WindowPrefs = serde_json::from_str("{}").expect("empty prefs");
+        assert!(!prefs.always_on_top);
+
+        let prefs = WindowPrefs {
+            always_on_top: true,
+            ..WindowPrefs::default()
+        };
+        let encoded = serde_json::to_string(&prefs).expect("serialize prefs");
+        let decoded: WindowPrefs = serde_json::from_str(&encoded).expect("decode prefs");
+        assert!(decoded.always_on_top);
     }
 
     #[test]
