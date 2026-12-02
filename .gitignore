@@ -32,3 +32,7 @@ reasonix.toml
 draft
 # 工具开的 git worktree：整个仓库的另一份 checkout，不该被跟踪
 .claude/worktrees/
+
+# Generated local Glisse bundle and full dependency notices
+public/vendor/glisse-ui.min.js
+public/vendor/glisse-ui.LICENSE.txt

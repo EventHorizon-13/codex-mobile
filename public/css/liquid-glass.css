@@ -1,0 +1,114 @@
+/* The optical material is Glisse's own Glass component. These rules only
+   position that material in the existing app shell. If the bundle is absent,
+   original app.css remains the complete, functional fallback. */
+html.codex-liquid-glass { color-scheme: light dark; }
+html.codex-liquid-glass body {
+  position: relative;
+  isolation: isolate;
+}
+.codex-glass-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+  z-index: -1;
+}
+.codex-glass-mount {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  user-select: none;
+}
+.codex-glass-mount > .codex-glass-material {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  --lg-glass-bend: 1.35;
+  --lg-glass-dispersion: .35;
+}
+[data-codex-glass-ready] {
+  --lg-glass: rgb(255 255 255 / 0.78);
+  --lg-rim-shine: .35;
+}
+@media (prefers-color-scheme: dark) {
+  [data-codex-glass-ready] {
+    --lg-glass: rgb(28 28 32 / 0.83);
+    --lg-rim-shine: .19;
+  }
+}
+#header[data-codex-glass-ready] {
+  position: relative;
+  background: transparent;
+  border-radius: 24px;
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+}
+#header[data-codex-glass-ready] .header-icon-btn,
+#header[data-codex-glass-ready] #header-context {
+  border-radius: 999px;
+  background: var(--hover-wash-strong);
+  box-shadow: none;
+}
+#header[data-codex-glass-ready] .header-icon-btn:active,
+#header[data-codex-glass-ready] #header-context:active {
+  background: var(--border-light);
+}
+#msg-input-container[data-codex-glass-ready] {
+  z-index: 0;
+  background: transparent;
+  border-radius: 28px;
+  border-color: var(--border);
+  padding: 12px 12px 8px;
+}
+#drawer[data-codex-glass-ready] {
+  top: 8px;
+  left: 8px;
+  bottom: 8px;
+  height: auto;
+  max-height: calc(var(--app-height) - 16px);
+  border-radius: 26px;
+  background: transparent;
+  transform: translateX(calc(-100% - 12px));
+}
+#drawer[data-codex-glass-ready].open { transform: translateX(0); }
+#drawer[data-codex-glass-ready] #btn-general-settings {
+  background: transparent;
+}
+#settings-sheet[data-codex-glass-ready] {
+  left: 8px;
+  right: 8px;
+  bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  width: auto;
+  max-width: 600px;
+  margin-inline: auto;
+  background: transparent;
+  border-radius: 28px;
+}
+.sheet-card[data-codex-glass-ready],
+#native-panel .native-sheet[data-codex-glass-ready] {
+  position: relative;
+  z-index: 0;
+  width: min(calc(100% - 16px), 680px);
+  margin: 0 auto max(8px, env(safe-area-inset-bottom, 0px));
+  background: transparent;
+  border-radius: 28px;
+}
+#workspace-modal .sheet-card[data-codex-glass-ready] { max-width: 860px; }
+#settings-sheet[data-codex-glass-ready] .settings-action-btn,
+.sheet-card[data-codex-glass-ready] .workspace-tab,
+.sheet-card[data-codex-glass-ready] .sheet-menu button {
+  border-radius: 18px;
+}
+/* Keep code, approvals and destructive actions on opaque semantic surfaces.
+   They convey permission and error state, not ornament. The native send/
+   stop button retains its existing ink contrast and hit target. */
+@media (prefers-reduced-transparency: reduce) {
+  .codex-glass-backdrop { display: none; }
+  .codex-glass-material { --lg-glass: var(--surface); }
+}

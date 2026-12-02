@@ -4394,3 +4394,6 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
   // Helper for push VAPID key
 
 })();
+
+// Optional, locally built visual layer; never block authentication or messages.
+import('/vendor/glisse-ui.min.js').catch(() => { /* native shell remains usable */ });

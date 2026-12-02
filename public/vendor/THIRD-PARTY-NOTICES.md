@@ -81,3 +81,9 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Glisse, React and Scheduler — `glisse-ui.min.js` (generated)
+
+- Glisse 1.0.2 — © 2026 Kelvin Zhang — MIT — https://github.com/0kzh/glisse
+- React / React DOM 19.2.3, Scheduler 0.27.0 — Meta Platforms, Inc. and affiliates — MIT — https://github.com/facebook/react
+- `npm run build:ui` generates `glisse-ui.LICENSE.txt` from the installed packages' full license notices.

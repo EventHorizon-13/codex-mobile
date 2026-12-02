@@ -39,12 +39,18 @@
     "config": "node scripts/config.js",
     "qr": "node scripts/qr.js",
     "setup": "node scripts/setup.js",
-    "walkthrough:live": "node scripts/live-walkthrough.mjs"
+    "walkthrough:live": "node scripts/live-walkthrough.mjs",
+    "build:ui": "node scripts/build-liquid-glass.mjs",
+    "postinstall": "npm run build:ui"
   },
   "dependencies": {
     "compression": "^1.8.1",
     "dotenv": "^17.0.0",
+    "esbuild-wasm": "0.25.12",
     "express": "^5.0.0",
+    "glisse": "1.0.2",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
     "socket.io": "^4.8.0",
     "web-push": "^3.6.7"
   },
