@@ -13,43 +13,14 @@ function chroma(value) {
 }
 
 test.describe('空状态是工作台，不是聊天落地页', () => {
-  test('标题用衬线家族，开口是这一轮要改什么', async ({ page }) => {
+  test('空状态使用原生风格无衬线标题', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#state-label')).toHaveText('idle', { timeout: 10000 });
-
     const heading = page.locator('#empty-heading');
     await expect(heading).toBeVisible();
     await expect(heading).toHaveText('这轮改什么？');
-
-    const stack = await heading.evaluate(
-      el => globalThis.getComputedStyle(el).fontFamily,
-    );
-    const declared = stack.split(',').map(s => s.trim().replace(/^["']|["']$/g, ''));
-    const serifHits = declared.filter(f => (
-      f === 'ui-serif'
-      || f === 'Iowan Old Style'
-      || f === 'Songti SC'
-      || f === 'Songti TC'
-      || f === 'Noto Serif SC'
-      || f === 'Source Han Serif SC'
-      || f === 'STSong'
-    ));
-    expect(
-      serifHits.length,
-      `空状态标题没有声明衬线家族，会落到和正文同一套系统无衬线：${stack}`,
-    ).toBeGreaterThan(0);
-
-    const genericIdx = declared.findIndex(f => f === 'serif' || f === 'sans-serif');
-    if (genericIdx >= 0) {
-      const firstSerifCjk = declared.findIndex(f => (
-        f === 'Songti SC' || f === 'Songti TC' || f === 'Noto Serif SC'
-        || f === 'Source Han Serif SC' || f === 'STSong'
-      ));
-      expect(
-        firstSerifCjk,
-        `中文衬线排在通用兜底 "${declared[genericIdx]}" 之后就永远轮不到：${stack}`,
-      ).toBeLessThan(genericIdx);
-    }
+    const stack = await heading.evaluate(el => globalThis.getComputedStyle(el).fontFamily);
+    expect(stack).toContain('sans-serif');
   });
 
   test('空状态不放通用聊天建议', async ({ page }) => {
@@ -89,7 +60,7 @@ test.describe('空状态是工作台，不是聊天落地页', () => {
   });
 });
 
-test.describe('用户发言是一张指令条', () => {
+test.describe('用户发言是中性圆角气泡', () => {
   test('浅色下不是聊天蓝气泡，字和底对比够读', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#state-label')).toHaveText('idle', { timeout: 10000 });
@@ -100,7 +71,7 @@ test.describe('用户发言是一张指令条', () => {
 
     const style = await bubble.evaluate(el => {
       const cs = el.ownerDocument.defaultView.getComputedStyle(el);
-      return { bg: cs.backgroundColor, color: cs.color, shadow: cs.boxShadow };
+      return { bg: cs.backgroundColor, color: cs.color, shadow: cs.boxShadow, radius: parseFloat(cs.borderTopLeftRadius) };
     });
     const [r, , b] = parseRgb(style.bg);
     expect(
@@ -113,8 +84,9 @@ test.describe('用户发言是一张指令条', () => {
     ).toBeLessThan(50);
     expect(
       style.shadow,
-      `用户气泡没有内侧墨线，看起来仍是一颗聊天气泡（box-shadow: ${style.shadow}）`,
-    ).toMatch(/inset/i);
+      `用户气泡仍有旧版内侧墨线（box-shadow: ${style.shadow}）`,
+    ).not.toMatch(/inset/i);
+    expect(style.radius).toBeGreaterThanOrEqual(20);
     expect(
       contrastRatio(style.color, style.bg),
       `用户气泡字色 ${style.color} 压在 ${style.bg} 上读不清`,

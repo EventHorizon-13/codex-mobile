@@ -1,18 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000">
-  <defs>
-    <linearGradient id="paper" x2="0.15" y2="1">
-      <stop class="edge" stop-color="#e7edf6"/>
-      <stop class="center" offset=".27" stop-color="#f7f8fa"/>
-      <stop class="center" offset=".72" stop-color="#f7f8fa"/>
-      <stop class="foot" offset="1" stop-color="#e9eef6"/>
-    </linearGradient>
-    <style>
-      @media (prefers-color-scheme: dark) {
-        .edge { stop-color: #202936; }
-        .center { stop-color: #15171c; }
-        .foot { stop-color: #1d2430; }
-      }
-    </style>
-  </defs>
-  <rect width="1440" height="1000" fill="url(#paper)"/>
+  <defs><style>
+    .canvas { fill: #fff; }
+    @media (prefers-color-scheme: dark) { .canvas { fill: #000; } }
+  </style></defs>
+  <rect class="canvas" width="1440" height="1000"/>
 </svg>

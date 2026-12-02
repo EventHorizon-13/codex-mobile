@@ -1,9 +1,7 @@
 // e2e/composer-send-button-style.spec.js —— 发送/停止按钮的主操作色守护。
 // coverage: docs/TESTING.md
 //
-// 主操作是墨色方钮：浅色界面深底浅标、深色界面浅底深标。发送态和停止态同一颗
-// 按钮、只换图标，底色不变。不用饱和品牌蓝——那是聊天产品的主按钮，不是这台
-// 工作台的。
+// ChatGPT iOS style: a monochrome circular primary action; retain state and contrast.
 import { test, expect } from '@playwright/test';
 import { contrastRatio, parseRgb } from './lib/contrast.js';
 
@@ -14,7 +12,7 @@ async function btnStyle(page) {
     return {
       bg: cs.backgroundColor,
       color: cs.color,
-      radius: parseFloat(cs.borderTopLeftRadius),
+      radius: cs.borderTopLeftRadius.endsWith('%') ? parseFloat(cs.borderTopLeftRadius) * rect.width / 100 : parseFloat(cs.borderTopLeftRadius),
       width: rect.width,
     };
   });
@@ -36,12 +34,12 @@ function expectInkToolButton(style, where) {
   ).toBeGreaterThanOrEqual(4.5);
   expect(
     style.radius,
-    `${where}：还是正圆按钮（radius ${style.radius} / width ${style.width}）`,
-  ).toBeLessThan(style.width * 0.4);
+    `${where}：不是圆形按钮（radius ${style.radius} / width ${style.width}）`,
+  ).toBeGreaterThanOrEqual(style.width * 0.48);
 }
 
 test.describe('发送按钮的主操作色', () => {
-  test('有文字时是墨色方钮白箭头，turn 进行中原地换成同色的停止钮', async ({ page }) => {
+  test('有文字时是墨色圆钮白箭头，turn 进行中原地换成同色的停止钮', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#state-label')).toHaveText('idle', { timeout: 10000 });
 
@@ -63,7 +61,7 @@ test.describe('发送按钮的主操作色', () => {
     await expect(page.locator('#state-label')).toHaveText('idle', { timeout: 10000 });
   });
 
-  test('深色模式下是浅墨底深色图标，同样不是正圆', async ({ page }) => {
+  test('深色模式下是浅墨底深色图标，同样是正圆', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('/');
     await expect(page.locator('#state-label')).toHaveText('idle', { timeout: 10000 });

@@ -1178,6 +1178,7 @@ const glass = await loadGlass();
 
     const defaults = $('composer-defaults');
     if (defaults) {
+      defaults.dataset.permission = selectedPermission || 'custom';
       defaults.title = [
         formatComposerModel({ model: displayModelId(), displayName: record.displayName }),
         formatPermissionBadge({
@@ -3785,7 +3786,7 @@ const glass = await loadGlass();
     if (!turn.querySelector('.bubble.md')) return;
     const bar = document.createElement('div');
     bar.className = 'turn-actions';
-    bar.innerHTML = `<button type="button" class="turn-action" data-action="copy" aria-label="复制回复">${icon('copy')} 复制</button>`;
+    bar.innerHTML = `<button type="button" class="turn-action" data-action="copy" aria-label="复制回复">${icon('copy')}</button>`;
     bar.querySelector('[data-action="copy"]').onclick = () => copyTurnText(turn, bar);
     turn.appendChild(bar);
   }
@@ -4409,6 +4410,11 @@ const glass = await loadGlass();
 
   $('header-context').onclick = () => {
     workspacePanel.open();
+  };
+  $('header-more').onclick = () => {
+    const thread = appThreads.find(item => item.id === currentSessionId);
+    if (thread) openThreadMenu(thread);
+    else workspacePanel.open();
   };
   $('header-new').onclick = () => {
     goHome();

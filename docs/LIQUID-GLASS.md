@@ -15,3 +15,7 @@ npm audit --omit=dev
 ```
 
 Playwright uses `scripts/mock-server.js`. Use iPhone Safari and an installed PWA to verify the real keyboard, safe areas, installation and push notifications. Playwright WebKit exercises the browser engine and does not emulate the iOS keyboard or home-screen integration.
+
+## iOS conversation refinement
+
+The follow-up adopts the classic ChatGPT iOS conversation layout: black/white canvas, individual menu and grouped new/more controls, title and project in two lines, round user bubbles and send/stop controls, plus at the left of the composer, and a circular jump button. Navigation and composer have independent normal-flow layout boxes to prevent the overlapping transcript text seen in the previous UI. Real Codex controls remain; no fake microphone or voice functionality is introduced. This is a visual target, not a verified pixel-perfect recreation. Validate against a screenshot of the specific target ChatGPT build on iPhone before release.

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Codex">
@@ -106,10 +106,7 @@
 <div id="header">
   <div class="header-left">
     <button type="button" id="menu-btn" class="header-icon-btn" title="会话与项目" aria-label="打开会话列表">
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor" aria-hidden="true">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M4.75 5.75A1.75 1.75 0 016.5 4h11A1.75 1.75 0 0119.25 5.75v12.5A1.75 1.75 0 0117.5 20h-11a1.75 1.75 0 01-1.75-1.75V5.75z" />
-        <path stroke-linecap="round" stroke-linejoin="round" d="M9 4v16M12.5 8h3.75M12.5 12h3.75M12.5 16h2.5" />
-      </svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" d="M4 8h16M4 15h10"/></svg>
     </button>
     <span id="conn-rtt" hidden title="手机到主机的往返延迟" aria-live="polite"></span>
   </div>
@@ -135,9 +132,10 @@
       <select id="workdir-select"></select>
     </div>
     <button type="button" id="header-new" class="header-icon-btn" title="空白草稿" aria-label="空白草稿">
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor" aria-hidden="true">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-      </svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M11 13l1-4 7-7 3 3-7 7-4 1Z"/></svg>
+    </button>
+    <button type="button" id="header-more" class="header-icon-btn" title="会话操作" aria-label="更多会话操作">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
     </button>
   </div>
 
@@ -186,10 +184,13 @@
 
 <!-- Bottom Input Bar -->
 <div id="input-area">
-  <button type="button" id="jump-to-latest" aria-label="查看最新消息" hidden>有新内容 ↓</button>
+  <button type="button" id="jump-to-latest" aria-label="查看最新消息" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
   <div id="msg-input-container">
     <textarea id="msg-input" aria-label="消息" placeholder="描述要改的代码" rows="1"></textarea>
     <div class="input-controls-row">
+      <button id="attach-btn" type="button" title="附件" aria-label="添加附件">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+      </button>
       <div id="composer-chips" class="composer-chips">
         <button type="button" id="composer-defaults" data-testid="composer-defaults" title="会话设置">
           <span id="model-trigger" hidden>
@@ -214,11 +215,7 @@
              那等于把数字删了。这里换成 tap 展开。 -->
         <button id="context-meter" data-testid="context-meter" type="button"
                 aria-controls="context-meter-detail" aria-expanded="false" hidden></button>
-        <button id="attach-btn" type="button" title="附件" aria-label="添加附件">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
-          </svg>
-        </button>
+
         <button id="followup-btn" type="button" title="中断" aria-label="中断" hidden>
           <svg class="icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0l-6.5 6.5M12 5l6.5 6.5" />

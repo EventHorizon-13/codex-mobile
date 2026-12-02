@@ -1,25 +1,34 @@
-/* Layout and theme for the enhanced shell. app.css also supplies the native UI. */
+/* ChatGPT iOS conversation chrome: neutral canvas, optical material only
+   on navigation and composer. All business controls stay live. */
 html.codex-liquid-glass {
   color-scheme: light dark;
-  --chrome-gutter: clamp(10px, 2.4vw, 24px);
-  --chrome-top: max(8px, env(safe-area-inset-top, 0px));
-  --chrome-radius: 28px;
-  --chrome-width: 860px;
-  --chrome-canvas: #f6f7fa;
-  --chrome-ink: #1d2635;
-  --chrome-glass: rgb(250 251 254 / .72);
+  --chrome-gutter: 16px;
+  --chrome-top: max(6px, env(safe-area-inset-top, 0px));
+  --chrome-radius: 30px;
+  --chrome-width: 720px;
+  --chrome-canvas: #fff;
+  --chrome-ink: #171717;
+  --chrome-glass: rgb(247 247 247 / .92);
   --chrome-spring: cubic-bezier(.18, .83, .24, 1);
+  --bg: #fff;
+  --surface: #f7f7f7;
+  --user-bg: #f0f0f0;
+  --user-text: #171717;
   --lg-foreground: var(--text);
   --lg-fill: var(--send-accent);
   --lg-filled-text: var(--on-accent);
-  --lg-sheet-radius: var(--chrome-radius);
+  --lg-sheet-radius: 30px;
   --lg-sheet-width: 620px;
 }
 @media (prefers-color-scheme: dark) {
   html.codex-liquid-glass {
-    --chrome-canvas: #15171c;
-    --chrome-ink: #ebeef5;
-    --chrome-glass: rgb(27 30 37 / .76);
+    --chrome-canvas: #000;
+    --chrome-ink: #f5f5f5;
+    --chrome-glass: rgb(28 28 28 / .94);
+    --bg: #000;
+    --surface: #1c1c1e;
+    --user-bg: #292929;
+    --user-text: #f5f5f5;
   }
 }
 .codex-liquid-glass body {
@@ -29,9 +38,7 @@ html.codex-liquid-glass {
   background: var(--chrome-canvas);
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
-.codex-ui-root,
-.codex-button-slot { display: contents; }
-
+.codex-ui-root, .codex-button-slot { display: contents; }
 .codex-glass-backdrop {
   position: fixed;
   inset: 0;
@@ -43,45 +50,111 @@ html.codex-liquid-glass {
   z-index: -1;
 }
 
+/* A normal-flow navigation row is intentional: no transcript may sit under
+   the title or the composer. Glisse materials remain on the controls. */
 .codex-liquid-glass #header {
   display: block;
   position: relative;
   flex: none;
-  width: min(calc(100% - 2 * var(--chrome-gutter)), var(--chrome-width));
+  width: min(calc(100% - 24px), var(--chrome-width));
   margin: var(--chrome-top) auto 0;
   padding: 0;
-  background: transparent;
+  background: var(--chrome-canvas);
   pointer-events: none;
 }
 #header .lg-toolbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  column-gap: 6px;
-  min-height: 50px;
+  column-gap: 10px;
+  min-height: 52px;
   padding: 0;
   align-items: center;
 }
 #header .lg-toolbar-slot,
 #header .codex-toolbar-placement { min-width: 0; }
-#header .header-left, #header .header-right { gap: 6px; }
+#header .header-left { gap: 4px; }
+#header .header-right {
+  gap: 0;
+  border-radius: 999px;
+  padding: 2px;
+  background: var(--chrome-glass);
+  box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 2px 8px rgb(0 0 0 / .07);
+  pointer-events: auto;
+}
 #header button, #header select, #header #conn-rtt { pointer-events: auto; }
 #header .header-icon-btn.lg-button {
+  width: 42px;
+  height: 42px;
   border: 0;
   border-radius: 50%;
-  background-color: var(--chrome-glass);
   color: var(--chrome-ink);
-  box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 3px 12px var(--lg-shadow);
+  background-color: var(--chrome-glass);
+  box-shadow: inset 0 0 0 .5px var(--lg-edge);
+}
+#header .header-icon-btn .codex-control-icon svg { width: 23px; height: 23px; }
+#header .header-right .header-icon-btn {
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-image: none;
 }
 #header .header-icon-btn.lg-button:active { transform: none; }
+#header #conn-rtt:not([hidden]) {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 2;
+}
+.codex-liquid-glass .header-center { justify-content: flex-start; }
 .codex-liquid-glass #header-context {
-  min-height: 40px;
-  padding-inline: 12px;
-  background: var(--chrome-glass);
-  -webkit-backdrop-filter: blur(15px) saturate(1.25);
-  backdrop-filter: blur(15px) saturate(1.25);
-  border-color: var(--lg-edge);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-content: center;
+  align-items: center;
+  justify-items: start;
+  text-align: start;
+  column-gap: 5px;
+  row-gap: 2px;
+  min-height: 44px;
+  width: 100%;
+  padding: 0 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--chrome-ink);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#header-context > svg, #header-context .header-pill-chevron { display: none; }
+#header-context #header-thread {
+  grid-row: 1;
+  grid-column: 1;
+  color: var(--chrome-ink);
+  font-size: 17px;
+  font-weight: 600;
+  max-width: 100%;
+  width: 100%;
+  line-height: 1.18;
+}
+#header-context #header-thread::before { content: none; }
+#header-context #header-project {
+  grid-row: 2;
+  grid-column: 1;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  width: 100%;
+  line-height: 1.2;
+}
+#header-context:has(#header-thread[hidden]) #header-project {
+  grid-row: 1 / span 2;
+  font-size: 17px;
+  font-weight: 600;
   color: var(--chrome-ink);
 }
+#header-context #header-changes { grid-column: 2; grid-row: 1 / span 2; }
 .codex-liquid-glass #header-context:focus-visible,
 .codex-liquid-glass #composer-defaults:focus-visible {
   outline: 2px solid var(--accent);
@@ -90,24 +163,65 @@ html.codex-liquid-glass {
 .codex-liquid-glass #messages {
   max-width: var(--chrome-width);
   min-height: 0;
-  margin-block-start: -50px;
-  padding: 66px var(--chrome-gutter) 44px;
-  gap: clamp(16px, 3vh, 28px);
-}
-.codex-liquid-glass body:has(#conn-banner:not([hidden]), #needs-you-panel:not([hidden]), #pending-panel.show) #messages {
   margin-block-start: 0;
-  padding-block-start: 16px;
+  padding: 16px var(--chrome-gutter) 16px;
+  gap: 24px;
+  background: var(--chrome-canvas);
+  scrollbar-width: none;
 }
+.codex-liquid-glass #messages::-webkit-scrollbar { display: none; }
+.codex-liquid-glass .assistant-turn { gap: 10px; }
+.codex-liquid-glass .codex .bubble {
+  font-size: 16px;
+  line-height: 1.52;
+  letter-spacing: 0;
+}
+.codex-liquid-glass .msg.user { max-width: min(84%, 560px); }
+.codex-liquid-glass .msg.user .bubble {
+  background: var(--user-bg);
+  color: var(--user-text);
+  border-radius: 22px;
+  box-shadow: none;
+  padding: 10px 15px;
+  font-size: 16px;
+  line-height: 1.42;
+  letter-spacing: 0;
+}
+.codex-liquid-glass .msg.user.queued .bubble,
+.codex-liquid-glass .msg.user.offline .bubble { border: 1px dashed var(--border); }
+.codex-liquid-glass .worked-for { padding: 4px 0; font-size: 13px; }
+.codex-liquid-glass .turn-actions { margin-top: 0; gap: 8px; }
+.codex-liquid-glass .turn-action {
+  padding: 0 5px;
+  min-width: 36px;
+  min-height: 36px;
+  font-weight: 400;
+}
+.codex-liquid-glass .turn-action .ui-icon { width: 18px; height: 18px; }
 .codex-liquid-glass .empty-state { max-width: min(560px, 100%); }
+.codex-liquid-glass .empty-heading { font-family: inherit; font-size: 28px; font-weight: 600; }
 
 .codex-liquid-glass #input-area {
   max-width: var(--chrome-width);
-  padding: 0 var(--chrome-gutter) max(10px, env(safe-area-inset-bottom, 0px));
+  padding: 5px 12px max(8px, env(safe-area-inset-bottom, 0px));
+  margin-block-start: 0;
   z-index: 11;
+  background: var(--chrome-canvas);
 }
 .codex-liquid-glass[data-keyboard-open] #input-area { padding-bottom: 6px; }
-.codex-liquid-glass body:has(#attach-tray[hidden], #attach-tray:empty) #input-area { margin-block-start: -10px; }
-
+.codex-liquid-glass #jump-to-latest {
+  top: -48px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 40px;
+  height: 40px;
+  color: var(--text);
+  background: var(--chrome-glass);
+  box-shadow: 0 3px 12px rgb(0 0 0 / .12);
+}
+.codex-liquid-glass #jump-to-latest[hidden] { display: none; }
+#jump-to-latest svg { width: 21px; height: 21px; }
 .codex-glass-mount {
   position: absolute;
   inset: 0;
@@ -122,37 +236,87 @@ html.codex-liquid-glass {
   border-radius: inherit;
   pointer-events: none;
   --lg-glass: var(--chrome-glass);
-  --lg-rim-shine: .24;
+  --lg-rim-shine: .16;
 }
 .codex-liquid-glass #msg-input-container {
   isolation: isolate;
   background: transparent;
-  border-radius: var(--chrome-radius);
+  border-radius: 30px;
   border: 0;
   padding: 10px 10px 8px;
-  box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 8px 28px var(--lg-shadow);
+  gap: 4px;
+  box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 3px 14px rgb(0 0 0 / .08);
 }
-.codex-liquid-glass #msg-input-container:focus-within { box-shadow: inset 0 0 0 1px var(--lg-edge), 0 8px 28px var(--lg-shadow); }
+.codex-liquid-glass #msg-input-container:focus-within {
+  box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 3px 14px rgb(0 0 0 / .08);
+}
 .codex-liquid-glass #msg-input {
-  font-size: max(16px, var(--font-lg));
-  padding: 4px 8px;
-  max-height: min(140px, 28vh, calc(var(--app-height) / 3));
+  font-size: 17px;
+  line-height: 1.35;
+  padding: 5px 8px;
+  max-height: min(144px, 28vh, calc(var(--app-height) / 3));
   overscroll-behavior: contain;
 }
+.codex-liquid-glass #msg-input::placeholder { color: var(--text-muted); }
+.codex-liquid-glass .input-controls-row { gap: 4px; min-height: 44px; }
+.codex-liquid-glass .composer-chips { min-width: 0; }
 .codex-liquid-glass #composer-defaults {
   border: 0;
-  background: var(--hover-wash);
-  color: var(--text);
-  padding-inline: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  padding-inline: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  height: 44px;
+  max-width: none;
 }
-.codex-liquid-glass .input-controls-row { gap: 6px; }
-.codex-liquid-glass .composer-actions { gap: 3px; }
-.codex-liquid-glass .composer-actions .lg-button { border-radius: 50%; }
-.codex-liquid-glass #attach-btn.lg-button:not(:disabled) { color: var(--chrome-ink); }
-.codex-liquid-glass #send-btn.lg-button { inset: 0; border-radius: 14px; }
-.codex-liquid-glass #followup-btn.lg-button { background: var(--hover-wash-strong); }
+.codex-liquid-glass #composer-defaults[data-permission="full-access"] #perm-trigger-text {
+  color: var(--error-text);
+  font-weight: 600;
+}
+.codex-liquid-glass .composer-actions { gap: 4px; }
+.codex-liquid-glass #attach-btn.lg-button,
+.codex-liquid-glass #context-meter,
+.codex-liquid-glass #followup-btn.lg-button,
+.codex-liquid-glass #send-btn-container {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+.codex-liquid-glass #attach-btn.lg-button {
+  color: var(--chrome-ink);
+  border-radius: 50%;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.codex-liquid-glass #attach-btn svg { width: 24px; height: 24px; }
+.codex-liquid-glass #send-btn.lg-button {
+  inset: 2px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--send-accent);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+.codex-liquid-glass #followup-btn.lg-button {
+  border-radius: 50%;
+  background: var(--hover-wash-strong);
+  color: var(--text);
+}
+.codex-liquid-glass #send-btn svg, .codex-liquid-glass #followup-btn svg {
+  width: 22px;
+  height: 22px;
+}
 .codex-control-icon { display: grid; place-items: center; }
-
+@media (max-width: 380px) {
+  html.codex-liquid-glass { --chrome-gutter: 14px; }
+  #header .lg-toolbar { column-gap: 6px; }
+  #header .header-icon-btn.lg-button { width: 40px; height: 40px; }
+}
 .codex-liquid-glass #drawer {
   inset: var(--chrome-top) auto max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
   width: min(320px, 88vw);
@@ -215,7 +379,10 @@ html.codex-liquid-glass {
 #drawer .lg-sidebar-content > div { display: flex; flex: 1; min-height: 0; }
 .codex-liquid-glass #drawer-header { border-bottom: 0; padding-block: 10px 2px; }
 .codex-liquid-glass #drawer-body { padding-bottom: 8px; }
-.codex-liquid-glass #drawer-archived-toggle { min-height: 40px; border-radius: 12px; }
+.codex-liquid-glass #drawer-archived-toggle { min-height: 44px; border-radius: 12px; }
+.codex-liquid-glass .session-item { padding: 12px; border: 0; margin-bottom: 2px; }
+.codex-liquid-glass .session-item.active { background: var(--hover-wash-strong); }
+.codex-liquid-glass .session-title { font-size: 15px; }
 .codex-liquid-glass #drawer-projects { padding-top: 8px; }
 .codex-liquid-glass #btn-general-settings {
   width: calc(100% - 16px);
@@ -295,10 +462,6 @@ html.codex-liquid-glass {
   font-size: var(--font-sm);
 }
 .codex-switch-row small { display: block; color: var(--text-muted); }
-.codex-liquid-glass .user .bubble {
-  border-radius: 18px 18px 5px 18px;
-  box-shadow: none;
-}
 
 /* The controller signals dismissal before Glisse's top-layer dialog leaves.
    Keep the panel visible during the exit so appearance and hit testing agree. */

@@ -150,7 +150,7 @@ export function initializeGlass() {
   const staticParts = [
     navigation, drawerParts,
     createPortal(h(Glass, { variant: 'regular', className: 'codex-glass-material' }), layer, 'composer'),
-    ...['menu-btn', 'header-new', 'attach-btn', 'followup-btn', 'send-btn'].map(id => buttonPortal(id, id === 'send-btn' || id === 'followup-btn')),
+    ...['menu-btn', 'header-new', 'header-more', 'attach-btn', 'followup-btn', 'send-btn'].map(id => buttonPortal(id, id === 'send-btn' || id === 'followup-btn')),
     overlay('session-settings', Sheet, '会话设置', closeWith('session-settings-close')),
     overlay('settings-sheet', Sheet, '设置与状态', closeWith('settings-sheet-close')),
     overlay('native-panel', Modal, '账号与主机', closeWith('native-panel')),
