@@ -13,9 +13,12 @@ test.describe('工作区、@ 引用与历史卡片', () => {
 
     await page.locator('#header-project').click();
     await expect(page.locator('#workspace-modal')).toBeVisible();
-    await expect(page.locator('#file-browse-body')).toContainText(/README|空目录|无法读取/i);
+    await expect(page.locator('#file-browse-body')).toContainText('README.md');
+    await page.getByText('README.md', { exact: false }).first().click();
+    await expect(page.locator('.workspace-preview')).toContainText('e2e workspace');
+    await page.locator('#file-browse-back').click();
 
-    await page.locator('#workspace-tab-changes').click();
+    await page.getByRole('radio', { name: '改动', exact: true }).click();
     await expect(page.locator('#git-changes-body')).toBeVisible();
     await page.locator('#workspace-close').click();
     await expect(page.locator('#workspace-modal')).toBeHidden();

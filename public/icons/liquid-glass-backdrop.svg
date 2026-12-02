@@ -1,27 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000">
   <defs>
-    <linearGradient id="base" x2="0.8" y2="1">
-      <stop class="base1" stop-color="#f6f7fa"/>
-      <stop class="base2" offset="1" stop-color="#e9ecf2"/>
+    <linearGradient id="paper" x2="0.15" y2="1">
+      <stop class="edge" stop-color="#e7edf6"/>
+      <stop class="center" offset=".27" stop-color="#f7f8fa"/>
+      <stop class="center" offset=".72" stop-color="#f7f8fa"/>
+      <stop class="foot" offset="1" stop-color="#e9eef6"/>
     </linearGradient>
-    <radialGradient id="blue" cx="0.13" cy="0.06" r="0.75">
-      <stop class="blue" stop-color="#b6c9e4" stop-opacity=".65"/>
-      <stop offset="1" stop-color="#b6c9e4" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="violet" cx=".94" cy=".91" r=".67">
-      <stop class="violet" stop-color="#d1c7e4" stop-opacity=".65"/>
-      <stop offset="1" stop-color="#d1c7e4" stop-opacity="0"/>
-    </radialGradient>
     <style>
       @media (prefers-color-scheme: dark) {
-        .base1 { stop-color: #16181f; }
-        .base2 { stop-color: #101116; }
-        .blue { stop-color: #35445f; stop-opacity: .58; }
-        .violet { stop-color: #3d344f; stop-opacity: .55; }
+        .edge { stop-color: #202936; }
+        .center { stop-color: #15171c; }
+        .foot { stop-color: #1d2430; }
       }
     </style>
   </defs>
-  <rect width="1440" height="1000" fill="url(#base)"/>
-  <rect width="1440" height="1000" fill="url(#blue)"/>
-  <rect width="1440" height="1000" fill="url(#violet)"/>
+  <rect width="1440" height="1000" fill="url(#paper)"/>
 </svg>

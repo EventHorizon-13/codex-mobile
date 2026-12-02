@@ -42,8 +42,14 @@ async function expectMobileLayout(page, size) {
   if (sendVisible) actionBoxes.push(['send button', await visibleBox(sendButton, `send button at ${size.width}x${size.height}`)]);
 
   expect(headerBox.y, 'header should start inside viewport').toBeGreaterThanOrEqual(0);
-  expect(headerBox.y + headerBox.height, 'header should not overlap messages').toBeLessThanOrEqual(messagesBox.y + 1);
-  expect(messagesBox.y + messagesBox.height, 'messages should not overlap composer').toBeLessThanOrEqual(composerBox.y + 1);
+  // The scrollport runs under the glass so it can sample scrolling pixels.
+  // Padding keeps the first and last message clear of the controls at rest.
+  const padding = await messages.evaluate(el => {
+    const style = el.ownerDocument.defaultView.getComputedStyle(el);
+    return { top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom) };
+  });
+  expect(headerBox.y + headerBox.height, 'top of the transcript remains readable').toBeLessThanOrEqual(messagesBox.y + padding.top + 1);
+  expect(messagesBox.y + messagesBox.height - padding.bottom, 'last message clears the composer').toBeLessThanOrEqual(composerBox.y + 1);
   expect(composerBox.y + composerBox.height, 'composer should stay inside viewport').toBeLessThanOrEqual(size.height + 1);
 
   for (const [name, box] of actionBoxes) {
@@ -88,11 +94,16 @@ test.describe('P1 文件与移动布局', () => {
     await expect.soft(tray).toBeHidden();
     await expect(page.locator('#state-label')).toHaveText('idle', { timeout: 10000 });
 
-    // 5. Resize to 390x844, 844x390, and 390x520.
+    // Cover phone widths, landscape, a shortened visual viewport, tablet and desktop.
     for (const size of [
-      { width: 390, height: 844 },
+      { width: 375, height: 812 },
+      { width: 393, height: 852 },
+      { width: 430, height: 932 },
       { width: 844, height: 390 },
       { width: 390, height: 520 },
+      { width: 768, height: 1024 },
+      { width: 1440, height: 900 },
+      { width: 1920, height: 1080 },
     ]) {
       await expectMobileLayout(page, size);
     }
@@ -110,13 +121,13 @@ test.describe('附件入口的模型门控', () => {
     await page.locator('[data-testid="composer-defaults"]').click();
     await expect(page.locator('#session-settings')).toBeVisible();
     // mock 里只有 gpt-5.4-mini 声明为纯文本。
-    await page.locator('#model-list .popover-item[data-model="gpt-5.4-mini"]').first().click();
+    await page.getByRole('combobox', { name: '模型' }).selectOption('gpt-5.4-mini');
     await expect(page.locator('#model-trigger-text')).toContainText('5.4-Mini');
 
     await expect(page.locator('#attach-btn')).toBeDisabled();
     await expect(page.locator('#attach-btn')).toHaveAttribute('title', /不接受图片输入/);
 
-    await page.locator('#model-list .popover-item[data-model="gpt-5.6-sol"]').first().click();
+    await page.getByRole('combobox', { name: '模型' }).selectOption('gpt-5.6-sol');
     await expect(page.locator('#attach-btn')).toBeEnabled();
   });
 });

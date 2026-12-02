@@ -88,9 +88,9 @@ test.describe('Popovers And Slash Suggestions', () => {
     for (const { id } of SANDBOX_OPTIONS) {
       await expect(page.locator(`#sandbox-list [data-sandbox="${id}"]`)).toBeVisible();
     }
-    const miniModel = page.locator('#model-list .popover-item[data-model="gpt-5.4-mini"]').first();
-    await expect(miniModel).toBeVisible({ timeout: 10000 });
-    await miniModel.click();
+    const modelPicker = page.getByRole('combobox', { name: '模型' });
+    await expect(modelPicker).toBeVisible({ timeout: 10000 });
+    await modelPicker.selectOption('gpt-5.4-mini');
     await expect(page.locator('#model-trigger-text')).toContainText('5.4-Mini');
     await page.locator('#session-settings-close').click();
     await expect(page.locator('#session-settings')).toBeHidden();
@@ -140,13 +140,13 @@ test.describe('Popovers And Slash Suggestions', () => {
     await expect(fast).not.toHaveClass(/selected/);
 
     // 上游自己把默认档列出来的模型，不能再多补一条重复的「标准」。
-    await page.locator('#model-list .popover-item[data-model="gpt-5.4"]').first().click();
+    await page.getByRole('combobox', { name: '模型' }).selectOption('gpt-5.4');
     await expect(speedList.locator('.popover-item')).toHaveCount(2);
     await expect(speedList.locator('.popover-item').first()).toHaveAttribute('data-speed', 'standard');
     await expect(speedList.locator('.popover-item[data-speed="standard"]')).toHaveClass(/selected/);
 
     // 完全不支持档位的模型，整组照旧不显示。
-    await page.locator('#model-list .popover-item[data-model="gpt-5.4-mini"]').first().click();
+    await page.getByRole('combobox', { name: '模型' }).selectOption('gpt-5.4-mini');
     await expect(page.locator('#speed-section-label')).toBeHidden();
     await expect(speedList).toBeHidden();
 

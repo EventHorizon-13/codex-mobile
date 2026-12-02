@@ -94,6 +94,10 @@ import { createDeviceToken, urlBase64ToUint8Array } from '/js/util/client-encodi
 import { createUnreadTracker } from '/js/session/unread-tracker.js';
 import { installClientErrorReporting } from '/js/net/client-log.js';
 
+import { loadGlass } from '/js/ui/glass-runtime.js';
+
+const glass = await loadGlass();
+
 (function() {
   const $ = id => document.getElementById(id);
   const messagesEl = $('messages');
@@ -508,8 +512,11 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
     escHtml,
     onMention(path) {
       addInputPart({ kind: 'mention', name: path.split('/').pop() || path, path });
+      const dialog = $('workspace-modal').closest('dialog[open]');
+      const focusComposer = () => inputEl.focus({ preventScroll: true });
+      if (dialog) dialog.addEventListener('close', focusComposer, { once: true });
       workspacePanel.close();
-      inputEl.focus();
+      if (!dialog) focusComposer();
     },
   });
   $('workspace-close')?.addEventListener('click', () => workspacePanel.close());
@@ -1036,38 +1043,37 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
     syncAttachAffordance(modelRecord);
     renderPopoverItems($('approval-list'), APPROVAL_OPTIONS, 'approval', effective.approvalPolicy);
     renderPopoverItems($('sandbox-list'), SANDBOX_OPTIONS, 'sandbox', effective.sandbox);
-    renderPopoverItems(
-      $('granular-list'),
-      GRANULAR_APPROVAL_KEYS.map(item => ({
-        ...item,
-        iconName: granularApproval?.[item.id] === true ? 'shield' : 'hand',
-      })),
-      'granular',
-      null,
-    );
-    for (const node of $('granular-list')?.querySelectorAll('[data-granular]') || []) {
-      node.classList.toggle('selected', granularApproval?.[node.dataset.granular] === true);
+    const customEnabled = settingsCapabilities?.available?.permissionModes?.find(mode => mode.id === 'custom')?.enabled;
+    const granularOptions = GRANULAR_APPROVAL_KEYS.map(item => ({
+      ...item,
+      checked: granularApproval?.[item.id] === true,
+      iconName: granularApproval?.[item.id] === true ? 'shield' : 'hand',
+    }));
+    if (glass) glass.toggles($('granular-list'), granularOptions, !customEnabled, applyGranular);
+    else {
+      renderPopoverItems($('granular-list'), granularOptions, 'granular', null);
+      for (const node of $('granular-list').querySelectorAll('[data-granular]')) {
+        node.classList.toggle('selected', granularApproval?.[node.dataset.granular] === true);
+      }
     }
-    renderPopoverItems(
-      $('model-list'),
-      modelsForPicker().map(model => ({
-        id: model.model || model.id,
-        title: model.displayName || model.model || model.id,
-        desc: model.model || model.id,
-        iconName: model.isDefault ? 'star' : 'bot',
-      })),
-      'model',
-      displayModelId(),
-    );
-    renderPopoverItems(
-      $('reasoning-list'),
-      reasoningOptionsForModel(modelRecord).map(option => ({
-        ...option,
-        icon: option.id === effective.effort ? '●' : '○',
-      })),
-      'reasoning',
-      effective.effort,
-    );
+    const modelOptions = modelsForPicker().map(model => ({
+      id: model.model || model.id,
+      title: model.displayName || model.model || model.id,
+      desc: model.model || model.id,
+      iconName: model.isDefault ? 'star' : 'bot',
+    }));
+    const reasoningOptions = reasoningOptionsForModel(modelRecord);
+    if (glass) {
+      const picker = (id, label, options, value, onValueChange, segmented = false) => {
+        const items = options.map(option => ({ value: option.id, label: option.title }));
+        glass.picker($(id), { items, value: value || items[0]?.value, label, onValueChange, segmented });
+      };
+      picker('model-list', '模型', modelOptions, displayModelId(), applyComposerModel);
+      picker('reasoning-list', '思考强度', reasoningOptions, effective.effort, applyReasoning, true);
+    } else {
+      renderPopoverItems($('model-list'), modelOptions, 'model', displayModelId());
+      renderPopoverItems($('reasoning-list'), reasoningOptions, 'reasoning', effective.effort);
+    }
     const tiers = serviceTiersForModel(modelRecord);
     const speedLabel = $('speed-section-label');
     const speedList = $('speed-list');
@@ -1086,8 +1092,7 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
         effective.serviceTier,
       );
     }
-    const customEnabled = settingsCapabilities?.available?.permissionModes?.find(mode => mode.id === 'custom')?.enabled;
-    for (const button of $('settings-advanced').querySelectorAll('button')) button.disabled = !customEnabled;
+    for (const button of $('settings-advanced').querySelectorAll('button:not([role="switch"])')) button.disabled = !customEnabled;
     updateFloatingBadges();
   }
 
@@ -1261,20 +1266,22 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
     renderCliSettingsPopovers();
   });
   $('granular-list')?.addEventListener('click', event => {
+    if (glass) return;
     const item = event.target.closest('[data-granular]');
-    if (!item) return;
-    const key = item.dataset.granular;
+    if (item) applyGranular(item.dataset.granular, !granularApproval?.[item.dataset.granular]);
+  });
+  function applyGranular(key, checked) {
     permissionSelectionPending = true;
     selectedPermission = 'custom';
     // 第一次点开任意一项就进入细粒度模式；全部关掉则退回三个字符串档，不留一个五项全 false
     // 的空壳——那等于把审批全关，而用户以为自己只是取消了勾选。
     const next = { ...(granularApproval || {}) };
-    next[key] = !next[key];
+    next[key] = checked;
     granularApproval = GRANULAR_APPROVAL_KEYS.some(({ id }) => next[id]) ? next : null;
     persistComposerSettings();
     renderCliSettingsPopovers();
     reportPolicyChange(granularApproval ? '细粒度审批' : '审批档');
-  });
+  }
   $('model-list')?.addEventListener('click', event => {
     const item = event.target.closest('[data-model]');
     if (!item) return;
@@ -1283,10 +1290,13 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
   $('reasoning-list')?.addEventListener('click', event => {
     const item = event.target.closest('[data-reasoning]');
     if (!item) return;
-    selectedReasoning = item.dataset.reasoning;
+    applyReasoning(item.dataset.reasoning);
+  });
+  function applyReasoning(value) {
+    selectedReasoning = value;
     persistComposerSettings();
     renderCliSettingsPopovers();
-  });
+  }
   $('speed-list')?.addEventListener('click', event => {
     const item = event.target.closest('[data-speed]');
     if (!item) return;
@@ -1987,7 +1997,7 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
       const block = document.createElement('div');
       block.className = 'drawer-project-block' + (current ? ' current' : '') + (expanded ? ' expanded' : '');
       block.innerHTML = `<div class="drawer-project-item${current ? ' active' : ''}" title="${escHtml(dir)}">`
-        + `<button type="button" class="dir-toggle" data-cwd="${escHtml(dir)}">`
+        + `<button type="button" class="dir-toggle" aria-expanded="${expanded}" data-cwd="${escHtml(dir)}">`
         + `<span class="project-icon">${icon(expanded ? 'folderOpen' : 'folder')}</span>`
         + `<span class="dir-arrow${expanded ? ' rotated' : ''}">▶</span>`
         + `<span class="dir-name">${escHtml(name)}</span>`
@@ -2249,6 +2259,8 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
     const inset = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
     document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
     document.documentElement.style.setProperty('--keyboard-inset', `${Math.round(inset)}px`);
+    document.documentElement.style.setProperty('--viewport-top', `${Math.round(vv?.offsetTop || 0)}px`);
+    document.documentElement.toggleAttribute('data-keyboard-open', window.innerHeight - height > 100);
     document.documentElement.style.setProperty('--app-width', `${Math.round(width)}px`);
     scrollBottom();
   }
@@ -2270,6 +2282,10 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
   function createSessionRow(s) {
     const el = document.createElement('div');
     el.className = 'session-item' + (s.id === currentSessionId ? ' active' : '');
+    el.setAttribute('role', 'button');
+    el.setAttribute('aria-haspopup', 'dialog');
+    if (s.id === currentSessionId) el.setAttribute('aria-current', 'true');
+    el.tabIndex = 0;
     // 归档与否过去只能从「这行提供 Archive 还是 Unarchive 按钮」反推。按钮收进
     // 菜单后列表里看不出来了，于是把状态直接标在条目上。
     el.dataset.archived = s.archived ? 'true' : 'false';
@@ -2302,6 +2318,16 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
         renderDrawerProjects();
       });
       closeDrawer();
+    };
+    el.onkeydown = event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        el.click();
+      }
+      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+        event.preventDefault();
+        openThreadMenu(s);
+      }
     };
     return el;
   }
@@ -4040,6 +4066,7 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
   inputEl.addEventListener('input', () => {
     inputEl.style.height = 'auto';
     inputEl.style.height = Math.min(inputEl.scrollHeight, 140) + 'px';
+    if (followTranscript) followBottomSmooth();
     applyComposerMode();
   });
 
@@ -4323,19 +4350,32 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
   }
 
   let drawerOpenedAt = 0;
-  $('menu-btn').onclick = () => {
+  const drawerTrigger = $('menu-btn');
+  drawer.inert = true;
+  drawerTrigger.setAttribute('aria-controls', 'drawer');
+  drawerTrigger.setAttribute('aria-expanded', 'false');
+  drawerTrigger.onclick = () => {
     drawerOpenedAt = Date.now();
     expandedDirs = loadExpandedDirs(localStorage, serverCwd);
     refreshNativeThreads();
+    drawer.inert = false;
     drawer.classList.add('open');
     drawerOverlay.classList.add('open');
+    drawerTrigger.setAttribute('aria-expanded', 'true');
     resetDrawerScroll();
+    if (document.activeElement === drawerTrigger) $('drawer-close').focus({ preventScroll: true });
   };
 
   function closeDrawer() {
+    if (drawer.contains(document.activeElement)) drawerTrigger.focus({ preventScroll: true });
+    drawer.inert = true;
     drawer.classList.remove('open');
     drawerOverlay.classList.remove('open');
+    drawerTrigger.setAttribute('aria-expanded', 'false');
   }
+  drawer.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !document.querySelector('dialog[open]')) closeDrawer();
+  });
   drawerOverlay.onclick = closeDrawer;
   $('drawer-close').onclick = closeDrawer;
   $('drawer-archived-toggle').onclick = toggleArchivedThreads;
@@ -4394,6 +4434,3 @@ import { installClientErrorReporting } from '/js/net/client-log.js';
   // Helper for push VAPID key
 
 })();
-
-// Optional, locally built visual layer; never block authentication or messages.
-import('/vendor/glisse-ui.min.js').catch(() => { /* native shell remains usable */ });

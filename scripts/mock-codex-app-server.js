@@ -529,6 +529,21 @@ rl.on('line', async (line) => {
         });
         break;
 
+      case 'fs/readDirectory':
+        respond(msg.id, {
+          entries: String(msg.params?.path || '').endsWith('/src')
+            ? [{ fileName: 'app.js', isDirectory: false, isFile: true }]
+            : [
+              { fileName: 'README.md', isDirectory: false, isFile: true },
+              { fileName: 'src', isDirectory: true, isFile: false },
+            ],
+        });
+        break;
+
+      case 'fs/readFile':
+        respond(msg.id, { dataBase64: Buffer.from('e2e workspace\n').toString('base64') });
+        break;
+
       case 'thread/start':
         threadId = `mock_thread_${Date.now()}`;
         respond(msg.id, {

@@ -1,16 +1,17 @@
-# Liquid Glass Web shell (feature branch)
+# Liquid Glass Web UI
 
-Glisse 1.0.2 supplies the real optical material through React islands. Existing native DOM elements, listeners, accessibility, authentication, approvals, transcript rendering, PWA push, and backend protocol are retained. The first pass covers the header, composer, drawer and sheets. Native controls are deliberately retained rather than replaced wholesale with React controls.
+Glisse 1.0.2 and React are bundled locally by `npm ci`. To rebuild after editing the UI source, run `npm run build:ui`. The server delivers the bundle from the existing origin and uses the existing Content Security Policy. A missing or stalled bundle leaves the original controls available. The build fails explicitly on errors and publishes the bundle only after it has been written in full.
+
+The browser app owns Socket.IO, approvals, the transcript, attachment selection, drafts and settings. One React root adds Glisse controls to the existing shell. The toolbar and sidebar use their Glisse counterparts, the composer uses Glisse Glass and Buttons, and session settings uses Select, SegmentedControl and Switch. The workspace uses a Modal and segmented navigation. Existing delayed actions and native content appear inside Glisse Sheet, Modal or Dialog. Each overlay tracks its own visibility. No observer watches the transcript or its streaming updates.
+
+The transcript scrolls under the navigation while insets keep the first and last messages clear. Chromium can refract the live backdrop under the glass. WebKit samples a same-origin decorative image for the effect. Message text, code, and tool results stay on regular reading surfaces. System reduced transparency and reduced motion preferences are respected. The visual viewport drives the shell height and the composer maintains a 16 px input size for Safari.
 
 ```sh
-npm install --package-lock-only --ignore-scripts
 npm ci
 npm run build:ui
-npm run test:e2e -- e2e/liquid-glass.spec.js
+npx playwright install chromium webkit
+npm run test:ci
+npm audit --omit=dev
 ```
 
-The first command resolves registry integrity metadata for the new pinned dependencies; the lockfile additions in this development branch have not yet been verified against the registry. Commit the npm-generated lock before merging.
-
-The bundle is served from the same origin, built during postinstall, and never loaded from a CDN. The decorative background is a local SVG, not a copy of messages or files. Glisse respects the platform reduced-transparency preference and renders its opaque fallback. The old native shell stays usable if the generated bundle cannot load. Test Chromium and WebKit light and dark themes, keyboard layout, drawer and sheets, and reduced transparency before merging.
-
-No real Codex invocation is needed: use the existing mock-backed Playwright configuration. Do not deploy to production until npm installation and browser regression tests have passed.
+Playwright uses `scripts/mock-server.js`. Use iPhone Safari and an installed PWA to verify the real keyboard, safe areas, installation and push notifications. Playwright WebKit exercises the browser engine and does not emulate the iOS keyboard or home-screen integration.

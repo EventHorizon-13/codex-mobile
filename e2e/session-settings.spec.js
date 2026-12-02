@@ -62,6 +62,7 @@ test('full access and host reset become effective only after a new turn', async 
   await page.locator('#confirm-ok').click();
   await expect(page.locator('#permission-state')).toContainText('下一轮');
   await page.locator('#session-settings-close').click();
+  await expect(page.locator('#session-settings')).toBeHidden();
   await page.locator('#msg-input').fill('hello permissions');
   await page.locator('#msg-input').press('Enter');
   await expect(page.locator('.msg.user')).toHaveCount(1);
@@ -86,6 +87,7 @@ test('full access and host reset become effective only after a new turn', async 
   await expect(page.locator('[data-permission="host"]'), '点了 host 但没被选中——点击被 capability 门控吞掉了')
     .toHaveClass(/selected/);
   await page.locator('#session-settings-close').click();
+  await expect(page.locator('#session-settings')).toBeHidden();
   await page.locator('#msg-input').fill('hello host defaults');
   await page.locator('#msg-input').press('Enter');
   await expect(page.locator('.msg.user')).toHaveCount(2);

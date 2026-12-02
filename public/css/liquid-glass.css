@@ -1,21 +1,113 @@
-/* The optical material is Glisse's own Glass component. These rules only
-   position that material in the existing app shell. If the bundle is absent,
-   original app.css remains the complete, functional fallback. */
-html.codex-liquid-glass { color-scheme: light dark; }
-html.codex-liquid-glass body {
-  position: relative;
-  isolation: isolate;
+/* Layout and theme for the enhanced shell. app.css also supplies the native UI. */
+html.codex-liquid-glass {
+  color-scheme: light dark;
+  --chrome-gutter: clamp(10px, 2.4vw, 24px);
+  --chrome-top: max(8px, env(safe-area-inset-top, 0px));
+  --chrome-radius: 28px;
+  --chrome-width: 860px;
+  --chrome-canvas: #f6f7fa;
+  --chrome-ink: #1d2635;
+  --chrome-glass: rgb(250 251 254 / .72);
+  --chrome-spring: cubic-bezier(.18, .83, .24, 1);
+  --lg-foreground: var(--text);
+  --lg-fill: var(--send-accent);
+  --lg-filled-text: var(--on-accent);
+  --lg-sheet-radius: var(--chrome-radius);
+  --lg-sheet-width: 620px;
 }
+@media (prefers-color-scheme: dark) {
+  html.codex-liquid-glass {
+    --chrome-canvas: #15171c;
+    --chrome-ink: #ebeef5;
+    --chrome-glass: rgb(27 30 37 / .76);
+  }
+}
+.codex-liquid-glass body {
+  position: relative;
+  top: var(--viewport-top, 0px);
+  isolation: isolate;
+  background: var(--chrome-canvas);
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
+.codex-ui-root,
+.codex-button-slot { display: contents; }
+
 .codex-glass-backdrop {
   position: fixed;
   inset: 0;
   width: 100%;
-  height: 100%;
+  height: var(--app-height);
   object-fit: cover;
   pointer-events: none;
   user-select: none;
   z-index: -1;
 }
+
+.codex-liquid-glass #header {
+  display: block;
+  position: relative;
+  flex: none;
+  width: min(calc(100% - 2 * var(--chrome-gutter)), var(--chrome-width));
+  margin: var(--chrome-top) auto 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+}
+#header .lg-toolbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 6px;
+  min-height: 50px;
+  padding: 0;
+  align-items: center;
+}
+#header .lg-toolbar-slot,
+#header .codex-toolbar-placement { min-width: 0; }
+#header .header-left, #header .header-right { gap: 6px; }
+#header button, #header select, #header #conn-rtt { pointer-events: auto; }
+#header .header-icon-btn.lg-button {
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--chrome-glass);
+  color: var(--chrome-ink);
+  box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 3px 12px var(--lg-shadow);
+}
+#header .header-icon-btn.lg-button:active { transform: none; }
+.codex-liquid-glass #header-context {
+  min-height: 40px;
+  padding-inline: 12px;
+  background: var(--chrome-glass);
+  -webkit-backdrop-filter: blur(15px) saturate(1.25);
+  backdrop-filter: blur(15px) saturate(1.25);
+  border-color: var(--lg-edge);
+  color: var(--chrome-ink);
+}
+.codex-liquid-glass #header-context:focus-visible,
+.codex-liquid-glass #composer-defaults:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.codex-liquid-glass #messages {
+  max-width: var(--chrome-width);
+  min-height: 0;
+  margin-block-start: -50px;
+  padding: 66px var(--chrome-gutter) 44px;
+  gap: clamp(16px, 3vh, 28px);
+}
+.codex-liquid-glass body:has(#conn-banner:not([hidden]), #needs-you-panel:not([hidden]), #pending-panel.show) #messages {
+  margin-block-start: 0;
+  padding-block-start: 16px;
+}
+.codex-liquid-glass .empty-state { max-width: min(560px, 100%); }
+
+.codex-liquid-glass #input-area {
+  max-width: var(--chrome-width);
+  padding: 0 var(--chrome-gutter) max(10px, env(safe-area-inset-bottom, 0px));
+  z-index: 11;
+}
+.codex-liquid-glass[data-keyboard-open] #input-area { padding-bottom: 6px; }
+.codex-liquid-glass body:has(#attach-tray[hidden], #attach-tray:empty) #input-area { margin-block-start: -10px; }
+
 .codex-glass-mount {
   position: absolute;
   inset: 0;
@@ -29,86 +121,187 @@ html.codex-liquid-glass body {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  --lg-glass-bend: 1.35;
-  --lg-glass-dispersion: .35;
+  --lg-glass: var(--chrome-glass);
+  --lg-rim-shine: .24;
 }
-[data-codex-glass-ready] {
-  --lg-glass: rgb(255 255 255 / 0.78);
-  --lg-rim-shine: .35;
-}
-@media (prefers-color-scheme: dark) {
-  [data-codex-glass-ready] {
-    --lg-glass: rgb(28 28 32 / 0.83);
-    --lg-rim-shine: .19;
-  }
-}
-#header[data-codex-glass-ready] {
-  position: relative;
+.codex-liquid-glass #msg-input-container {
+  isolation: isolate;
   background: transparent;
-  border-radius: 24px;
-  margin: 8px 12px 0;
-  padding: 8px 10px;
+  border-radius: var(--chrome-radius);
+  border: 0;
+  padding: 10px 10px 8px;
+  box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 8px 28px var(--lg-shadow);
 }
-#header[data-codex-glass-ready] .header-icon-btn,
-#header[data-codex-glass-ready] #header-context {
-  border-radius: 999px;
-  background: var(--hover-wash-strong);
+.codex-liquid-glass #msg-input-container:focus-within { box-shadow: inset 0 0 0 1px var(--lg-edge), 0 8px 28px var(--lg-shadow); }
+.codex-liquid-glass #msg-input {
+  font-size: max(16px, var(--font-lg));
+  padding: 4px 8px;
+  max-height: min(140px, 28vh, calc(var(--app-height) / 3));
+  overscroll-behavior: contain;
+}
+.codex-liquid-glass #composer-defaults {
+  border: 0;
+  background: var(--hover-wash);
+  color: var(--text);
+  padding-inline: 10px;
+}
+.codex-liquid-glass .input-controls-row { gap: 6px; }
+.codex-liquid-glass .composer-actions { gap: 3px; }
+.codex-liquid-glass .composer-actions .lg-button { border-radius: 50%; }
+.codex-liquid-glass #attach-btn.lg-button:not(:disabled) { color: var(--chrome-ink); }
+.codex-liquid-glass #send-btn.lg-button { inset: 0; border-radius: 14px; }
+.codex-liquid-glass #followup-btn.lg-button { background: var(--hover-wash-strong); }
+.codex-control-icon { display: grid; place-items: center; }
+
+.codex-liquid-glass #drawer {
+  inset: var(--chrome-top) auto max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+  width: min(320px, 88vw);
+  height: auto;
+  max-height: calc(var(--app-height) - var(--chrome-top) - 8px);
+  border: 0;
+  border-radius: var(--chrome-radius);
+  overflow: visible;
+  visibility: hidden;
+  background: transparent;
+  box-shadow: none;
+  transform: translateX(calc(-100% - 12px));
+  transition: transform .32s var(--chrome-spring), visibility 0s .32s;
+}
+.codex-liquid-glass #drawer.open {
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+.codex-liquid-glass #drawer-overlay {
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  animation: none;
+  backdrop-filter: none;
+  background: rgb(9 12 18 / .32);
+  transition: opacity .24s ease;
+}
+.codex-liquid-glass #drawer-overlay.open { opacity: 1; pointer-events: auto; }
+#drawer > div:has(> .lg-sidebar-wrapper) { height: 100%; }
+#drawer .lg-sidebar-wrapper {
+  --lg-sidebar-width: min(320px, 88vw);
+  --lg-sidebar-radius: var(--chrome-radius);
+  --lg-sidebar-inset: 0px;
+  --lg-sidebar-glass: var(--chrome-glass);
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+}
+#drawer .lg-sidebar-wrapper > .lg-sidebar {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: visible;
+}
+#drawer .lg-sidebar-panel {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 12px 38px var(--lg-shadow);
+}
+#drawer .lg-sidebar-header, #drawer .lg-sidebar-footer, #drawer .lg-sidebar-content {
+  padding: 0;
+  border-radius: inherit;
+}
+#drawer .lg-sidebar-content > div { display: flex; flex: 1; min-height: 0; }
+.codex-liquid-glass #drawer-header { border-bottom: 0; padding-block: 10px 2px; }
+.codex-liquid-glass #drawer-body { padding-bottom: 8px; }
+.codex-liquid-glass #drawer-archived-toggle { min-height: 40px; border-radius: 12px; }
+.codex-liquid-glass #drawer-projects { padding-top: 8px; }
+.codex-liquid-glass #btn-general-settings {
+  width: calc(100% - 16px);
+  margin: 0 8px 8px;
+  background: var(--hover-wash);
+  border: 0;
+  border-radius: 16px;
+}
+@media (min-width: 1050px) {
+  .codex-liquid-glass body:has(#drawer.open) { padding-left: 338px; }
+  .codex-liquid-glass #drawer-overlay.open { visibility: hidden; }
+}
+
+.codex-liquid-glass #settings-sheet-overlay { display: none; }
+.codex-overlay { --lg-scrim: rgb(9 12 18 / .4); }
+.codex-overlay-content > :is(.sheet-overlay, #settings-sheet) {
+  position: static;
+  display: block;
+  max-height: none;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+  color: var(--text);
+}
+.codex-overlay-content > #settings-sheet:not([hidden]) { display: block; }
+.codex-overlay-content > #settings-sheet[hidden] { display: none; }
+.codex-overlay-content .sheet-card,
+.codex-overlay-content #native-panel .native-sheet {
+  width: 100%;
+  padding: 8px 12px 12px;
+  max-height: none;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.codex-overlay-content .sheet-handle { display: none; }
+.codex-overlay-content #session-settings-body,
+.codex-overlay-content #settings-sheet-body { max-height: none; }
+.codex-overlay:has(#workspace-modal) { --lg-modal-width: 760px; }
+.codex-overlay .lg-dialog-card:has(#confirm-modal) { text-align: start; }
+.codex-overlay #confirm-input { font-size: 16px; }
+.codex-overlay #workspace-tab-files,
+.codex-overlay #workspace-tab-changes { display: none; }
+#workspace-segments { min-width: min(200px, 54vw); }
+#workspace-segments .lg-segmented { width: 100%; }
+.codex-liquid-glass #model-list:has(select),
+.codex-liquid-glass #reasoning-list:has(.lg-glass) { display: block; }
+#model-list .lg-select { width: 100%; }
+#model-list select { width: 100%; font-size: 16px; }
+.codex-overlay #session-settings-body .popover-section-label { margin-top: 6px; }
+
+@media (prefers-reduced-transparency: reduce) {
+  html.codex-liquid-glass { --chrome-glass: var(--surface); }
+  .codex-glass-backdrop { visibility: hidden; }
+  .codex-liquid-glass #header-context { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .codex-liquid-glass #drawer, .codex-liquid-glass #drawer-overlay { transition-duration: 0s; transition-delay: 0s; }
+}
+
+#header .lg-toolbar-slot:nth-child(2) .codex-toolbar-placement { width: 100%; }
+
+.codex-liquid-glass #granular-list:has(.codex-switch-row) {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  padding-inline: 12px;
+}
+.codex-switch-row {
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 7px;
+  border-bottom: 1px solid var(--border-light);
+  font-size: var(--font-sm);
+}
+.codex-switch-row small { display: block; color: var(--text-muted); }
+.codex-liquid-glass .user .bubble {
+  border-radius: 18px 18px 5px 18px;
   box-shadow: none;
 }
-#header[data-codex-glass-ready] .header-icon-btn:active,
-#header[data-codex-glass-ready] #header-context:active {
-  background: var(--border-light);
-}
-#msg-input-container[data-codex-glass-ready] {
-  z-index: 0;
-  background: transparent;
-  border-radius: 28px;
-  border-color: var(--border);
-  padding: 12px 12px 8px;
-}
-#drawer[data-codex-glass-ready] {
-  top: 8px;
-  left: 8px;
-  bottom: 8px;
-  height: auto;
-  max-height: calc(var(--app-height) - 16px);
-  border-radius: 26px;
-  background: transparent;
-  transform: translateX(calc(-100% - 12px));
-}
-#drawer[data-codex-glass-ready].open { transform: translateX(0); }
-#drawer[data-codex-glass-ready] #btn-general-settings {
-  background: transparent;
-}
-#settings-sheet[data-codex-glass-ready] {
-  left: 8px;
-  right: 8px;
-  bottom: max(8px, env(safe-area-inset-bottom, 0px));
-  width: auto;
-  max-width: 600px;
-  margin-inline: auto;
-  background: transparent;
-  border-radius: 28px;
-}
-.sheet-card[data-codex-glass-ready],
-#native-panel .native-sheet[data-codex-glass-ready] {
-  position: relative;
-  z-index: 0;
-  width: min(calc(100% - 16px), 680px);
-  margin: 0 auto max(8px, env(safe-area-inset-bottom, 0px));
-  background: transparent;
-  border-radius: 28px;
-}
-#workspace-modal .sheet-card[data-codex-glass-ready] { max-width: 860px; }
-#settings-sheet[data-codex-glass-ready] .settings-action-btn,
-.sheet-card[data-codex-glass-ready] .workspace-tab,
-.sheet-card[data-codex-glass-ready] .sheet-menu button {
-  border-radius: 18px;
-}
-/* Keep code, approvals and destructive actions on opaque semantic surfaces.
-   They convey permission and error state, not ornament. The native send/
-   stop button retains its existing ink contrast and hit target. */
-@media (prefers-reduced-transparency: reduce) {
-  .codex-glass-backdrop { display: none; }
-  .codex-glass-material { --lg-glass: var(--surface); }
+
+/* The controller signals dismissal before Glisse's top-layer dialog leaves.
+   Keep the panel visible during the exit so appearance and hit testing agree. */
+dialog.codex-overlay[open] .codex-overlay-content > :is(.sheet-overlay, #settings-sheet)[hidden] {
+  display: block !important;
 }
