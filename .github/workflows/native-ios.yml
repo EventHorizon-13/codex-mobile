@@ -40,8 +40,8 @@ jobs:
           print(phones[0]["udid"])
           ')
           xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
-            -destination "id=$device_id" -derivedDataPath ios/DerivedData \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
+            -destination "id=$device_id" -derivedDataPath ios/DerivedData/UI \
+            -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO test
 
   unsigned-ipa:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
