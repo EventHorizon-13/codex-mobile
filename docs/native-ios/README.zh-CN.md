@@ -14,9 +14,13 @@ xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-## 连接
+## 连接现有 Codex-Mobile-Web
 
-客户端使用 Codex App Server 的 WebSocket JSON-RPC。现有 Web 服务使用 Socket.IO，原生客户端需要另外提供 App Server WSS 入口或兼容网关。Codex 文档将直接 WebSocket 标为实验特性。建议仅向信任的设备开放，并由现有反向代理提供 TLS。App Server 以其所在主机的执行身份访问工作区。
+在「服务器 → 添加服务器」中填现有网页的 HTTPS 根地址和网页端注册令牌。如果网页提示有新设备待批准，在原网页中批准即可。原生端通过同一个 Socket.IO 网关读取原来的项目、近期和归档对话、CLI 只读历史及模型目录。输入区有模型和推理强度入口。文件浏览和 Git 状态、差异使用网页端既有工作区授权。
+
+## 连接独立 App Server
+
+客户端也支持 Codex App Server 的 WebSocket JSON-RPC。独立 App Server 使用 WSS 地址和其自己的连接令牌。Codex 文档将直接 WebSocket 标为实验特性。建议仅向信任的设备开放，并由现有反向代理提供 TLS。App Server 以其所在主机的执行身份访问工作区。
 
 以下命令演示已准备好受保护令牌文件时如何启动开发实例。代理应转发 WebSocket Upgrade 和 Authorization。
 

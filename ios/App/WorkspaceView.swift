@@ -3,7 +3,7 @@ import SwiftUI
 
 struct WorkspaceView: View {
     enum Destination: String, Identifiable {
-        case servers, projects, models, extensions, settings
+        case servers, projects, models, workspace, extensions, settings
         var id: String { rawValue }
     }
 
@@ -21,6 +21,8 @@ struct WorkspaceView: View {
     @State private var nextRename: ThreadSummary?
     @State private var renaming: ThreadSummary?
     @State private var name = ""
+    @AppStorage("lastCodexServer") private var lastServer = ""
+    @State private var attemptedRestore = false
 
     var body: some View {
         Group {
@@ -44,6 +46,14 @@ struct WorkspaceView: View {
             }
         }
         .sheet(item: $destination) { navigate($0) }
+        .task {
+            guard !attemptedRestore else { return }
+            attemptedRestore = true
+            if model.server == nil, let remembered = model.servers.first(where: { $0.id.uuidString == lastServer }) {
+                model.switchServer(remembered)
+            }
+        }
+        .onChange(of: model.server?.id) { lastServer = $0?.uuidString ?? "" }
         .alert("Rename Conversation", isPresented: Binding(
             get: { renaming != nil }, set: { if !$0 { renaming = nil } }
         )) {
@@ -81,6 +91,7 @@ struct WorkspaceView: View {
             Section {
                 route("Servers", "server.rack", .servers)
                 route("Projects", "folder", .projects)
+                if model.usesWebGateway { route("Files & Changes", "folder.badge.gearshape", .workspace) }
                 route("Models", "slider.horizontal.3", .models)
                 route("MCP & Skills", "puzzlepiece.extension", .extensions)
                 route("Settings", "gearshape", .settings)
@@ -111,6 +122,7 @@ struct WorkspaceView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("thread.\(thread.id)")
                     .listRowBackground(model.selected?.id == thread.id ? Color.accentColor.opacity(0.12) : nil)
                     .contextMenu {
                         Button {
@@ -165,7 +177,7 @@ struct WorkspaceView: View {
         }
     }
 
-    private func route(_ title: String, _ icon: String, _ page: Destination) -> some View {
+    private func route(_ title: LocalizedStringKey, _ icon: String, _ page: Destination) -> some View {
         Button {
             if showSidebar {
                 nextDestination = page
@@ -193,6 +205,8 @@ struct WorkspaceView: View {
         case .servers: ServerManagementView(model: model)
         case .projects: ProjectView(model: model)
         case .models: ModelsView(model: model)
+        case .workspace:
+            if let root = model.webWorkspaceForTools { WorkspaceToolsView(model: model, root: root) }
         case .extensions: ExtensionsView(model: model)
         case .settings: SettingsView()
         }

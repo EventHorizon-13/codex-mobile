@@ -80,7 +80,7 @@ private struct ServerEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Connection") {
+                Section {
                     TextField("Name", text: $name)
                     TextField("https://codex.example.com", text: $address)
                         .accessibilityIdentifier("server.address")
@@ -93,6 +93,8 @@ private struct ServerEditor: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("server.token")
+                } header: {
+                    Text("Connection")
                 } footer: {
                     Text("Use your Codex-Mobile-Web HTTPS address and its enrollment token to open existing conversations.")
                 }

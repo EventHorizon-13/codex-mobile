@@ -43,12 +43,12 @@ final class WebGatewayConnection {
               var endpoint = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw AppServerConnection.Failure.malformed
         }
-        endpoint.scheme = "wss"
+        endpoint.scheme = allowsSimulatorGateway(url) ? "ws" : "wss"
         endpoint.path = "/socket.io/"
         endpoint.queryItems = [.init(name: "EIO", value: "4"), .init(name: "transport", value: "websocket")]
         guard let wss = endpoint.url, let host = url.host else { throw AppServerConnection.Failure.malformed }
         var request = URLRequest(url: wss)
-        request.setValue("https://\(host)\(url.port.map { ":\($0)" } ?? "")", forHTTPHeaderField: "Origin")
+        request.setValue("\(url.scheme ?? "https")://\(host)\(url.port.map { ":\($0)" } ?? "")", forHTTPHeaderField: "Origin")
         request.setValue("CodexMobile-iOS/0.2", forHTTPHeaderField: "User-Agent")
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 32 * 1024 * 1024

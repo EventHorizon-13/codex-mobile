@@ -2,7 +2,7 @@
 
 [中文使用说明](../docs/native-ios/README.zh-CN.md) · [Requirements and verification](../docs/native-ios/requirements.md)
 
-This independent native SwiftUI client connects to a trusted Codex App Server endpoint using its WebSocket JSON-RPC protocol. The target is iOS and iPadOS 16. On iOS 26 the system navigation and the message composer use native Liquid Glass.
+This independent native SwiftUI client can connect to an existing Codex-Mobile-Web server, or to a trusted Codex App Server endpoint using native WebSocket JSON-RPC. The target is iOS and iPadOS 16. On iOS 26 the system navigation and the message composer use native Liquid Glass.
 
 ## Build on macOS
 
@@ -14,9 +14,15 @@ xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-## Connect to a trusted host
+## Open existing Codex-Mobile-Web conversations
 
-Use a Codex App Server instance that belongs to the intended OS user. The server runs with that user's capabilities. Configure TLS at an existing proxy and expose the endpoint only to trusted devices. The current Node service speaks Socket.IO and requires a separate endpoint or compatible gateway for this client.
+Enter the HTTPS root URL of your Web deployment and its existing enrollment token in **Servers → Add Server**. Approve the new device in the existing Web interface if it appears as pending. The app uses the existing Web Socket.IO gateway and its workspace, histories, and model catalog. The composer contains the model and reasoning picker. Existing root CLI history is read-only when the gateway provides it.
+
+The gateway itself remains deployed during the native client rollout. Recent and archived history, model switching, the authorized project file browser and read-only Git status and diff all use its existing APIs.
+
+## Connect to a standalone App Server
+
+Use a Codex App Server instance that belongs to the intended OS user. The server runs with that user's capabilities. Configure TLS at an existing proxy and expose the endpoint only to trusted devices. Use WSS for a standalone App Server. Use HTTPS when connecting to Codex-Mobile-Web.
 
 App Server 0.172.0 can listen behind a TLS reverse proxy with bearer authentication. If you already have a protected token file for this deployment, start the development instance on a free loopback port:
 

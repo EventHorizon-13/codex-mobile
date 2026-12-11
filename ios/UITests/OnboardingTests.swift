@@ -4,6 +4,7 @@ final class OnboardingTests: XCTestCase {
     @MainActor
     func testCanOpenServerFormWithoutAConnection() throws {
         let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let manage = app.buttons["Manage Servers"]
         XCTAssertTrue(manage.waitForExistence(timeout: 5))

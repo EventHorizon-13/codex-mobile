@@ -6,7 +6,19 @@ struct ServerProfile: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var name: String
     var address: String
-    var isWebGateway: Bool { URL(string: address)?.scheme == "https" }
+    var isWebGateway: Bool {
+        guard let url = URL(string: address) else { return false }
+        return url.scheme == "https" || allowsSimulatorGateway(url)
+    }
+}
+
+func allowsSimulatorGateway(_ url: URL) -> Bool {
+    #if DEBUG && targetEnvironment(simulator)
+    return ProcessInfo.processInfo.environment["CODEX_UI_TEST_GATEWAY"] == "1"
+        && url.scheme == "http" && url.host == "localhost" && url.port == 49162
+    #else
+    return false
+    #endif
 }
 
 enum ServerProfiles {

@@ -30,8 +30,18 @@ jobs:
           xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/DerivedData \
             CODE_SIGNING_ALLOWED=NO build
-      - name: Run native onboarding UI test
+      - name: Install the Web gateway fixture dependency
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Run native onboarding and Web gateway UI tests
         run: |
+          node ios/UITests/Fixtures/web-gateway.cjs > "$RUNNER_TEMP/codex-web-fixture.log" 2>&1 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true; cat "$RUNNER_TEMP/codex-web-fixture.log"' EXIT
+          for i in {1..15}; do
+            if curl -fsS http://127.0.0.1:49162/healthz; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:49162/healthz
           device_id=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           devices = json.load(sys.stdin)["devices"]

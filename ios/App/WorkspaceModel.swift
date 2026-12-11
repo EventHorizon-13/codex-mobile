@@ -63,6 +63,11 @@ final class WorkspaceModel: ObservableObject {
     private var webRootHistory = false
     private var modelOverrides: [String: (model: String?, effort: String?)] = [:]
     var usesWebGateway: Bool { server?.isWebGateway == true }
+    var webWorkspaceForTools: String? {
+        if let selected, !selected.readOnly, !selected.directory.isEmpty { return selected.directory }
+        if !workspacePath.isEmpty { return workspacePath }
+        return gatewayWorkspaces.first
+    }
     private let localStore = LocalWorkspaceStore()
     private var draftTask: Task<Void, Never>?
     private var restoringDraft = false
@@ -675,9 +680,10 @@ final class WorkspaceModel: ObservableObject {
     private func validatedAddress(_ value: String) -> URL? {
         if let direct = ServerEndpoint.url(value) { return direct }
         guard let url = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
-              url.scheme == "https", url.host?.isEmpty == false, url.user == nil, url.password == nil,
+              let checked = url.url, (url.scheme == "https" || allowsSimulatorGateway(checked)),
+              url.host?.isEmpty == false, url.user == nil, url.password == nil,
               url.query == nil, url.fragment == nil, ["", "/"].contains(url.path) else { return nil }
-        return url.url
+        return checked
     }
 
     private func recallModel() {
@@ -716,6 +722,8 @@ final class WorkspaceModel: ObservableObject {
         case "mcpServerStatus/list":
             let response = try await web.event("mcp:read", params)
             return .object(["data": response["servers"], "nextCursor": response["nextCursor"]])
+        case "git/status", "git/diff":
+            return try await web.event(method == "git/status" ? "git:status" : "git:diff", params)
         case "fs/readDirectory", "fs/readFile":
             return try await web.event(method == "fs/readDirectory" ? "fs:readDirectory" : "fs:readFile", params)
         default:

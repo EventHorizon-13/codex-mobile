@@ -104,7 +104,7 @@ struct ConversationView: View {
                             ProgressView(model.state == .reconnecting ? "Reconnecting…" : "Loading…")
                                 .frame(maxWidth: .infinity, minHeight: 250)
                         } else {
-                            empty(symbol: "terminal", title: "New Conversation",
+                            empty(symbol: "terminal", title: "What are we working on?",
                                   message: model.workspacePath.isEmpty ? model.server?.name ?? "" : model.workspacePath) {
                                 EmptyView()
                             }
@@ -202,7 +202,8 @@ struct ConversationView: View {
                     Image(systemName: "plus").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Conversation Actions")
-                TextField(model.running ? "Guide the active turn" : "Message Codex", text: $model.draft, axis: .vertical)
+                TextField(model.running ? LocalizedStringKey("Guide the active turn") : LocalizedStringKey("Message Codex"),
+                          text: $model.draft, axis: .vertical)
                     .lineLimit(1...7)
                     .padding(.vertical, 12)
                     .accessibilityIdentifier("composer.message")
@@ -313,7 +314,7 @@ struct ConversationView: View {
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func empty<Actions: View>(symbol: String, title: String, message: String,
+    private func empty<Actions: View>(symbol: String, title: LocalizedStringKey, message: String,
                                       @ViewBuilder actions: () -> Actions) -> some View {
         VStack(spacing: 14) {
             Image(systemName: symbol).font(.system(size: 34, weight: .medium)).foregroundStyle(.tint)
