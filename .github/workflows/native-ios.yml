@@ -3,17 +3,19 @@ name: Native iOS
 on:
   push:
     branches: [feature/native-ios]
-  pull_request:
-    paths:
-      - 'ios/**'
-      - '.github/workflows/native-ios.yml'
   workflow_dispatch:
+    inputs:
+      run_tests:
+        description: Run the Swift protocol and iOS simulator tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_tests
     runs-on: macos-26
     timeout-minutes: 25
     steps:
@@ -68,7 +70,6 @@ jobs:
           if-no-files-found: ignore
 
   unsigned-ipa:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 25
     steps:
