@@ -94,3 +94,10 @@
 "Catalog Models" = "模型数量";
 "GitHub Repository" = "GitHub 仓库";
 "The catalog belongs to the connected server. Missing OpenAI models may require a different configured provider or server. Hidden models may not be usable." = "模型列表由当前服务器提供。缺少 OpenAI 模型时，可能需要切换已配置的供应商或服务器。隐藏模型不一定可用。";
+
+"Preview" = "预览";
+"Preview LaTeX" = "预览 LaTeX";
+"Preview Mermaid" = "预览 Mermaid";
+"Preview HTML" = "预览 HTML";
+"Source" = "源代码";
+"Preview exceeds the safe rendering size limit." = "内容超出安全渲染大小限制。";

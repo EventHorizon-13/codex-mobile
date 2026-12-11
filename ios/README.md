@@ -6,7 +6,7 @@ This independent native SwiftUI client can connect to an existing Codex-Mobile-W
 
 ## Build on macOS
 
-Use Xcode 26 or later. Open `CodexMobile.xcodeproj`, choose the **CodexMobile** scheme, and run it on an iPhone or iPad simulator. Set a development team for a signed device build. The feature-branch GitHub workflow builds two directly downloadable device IPAs. Use the unsigned IPA with a signer that accepts unsigned input. The ad hoc IPA has a local signature that a sideloading tool can replace with your device provisioning signature.
+Use Xcode 26 or later. Before opening the project, run `bash ios/prepare-previews.sh` from the repository root (requires Node.js/npm for asset preparation only). The IPA embeds the pinned renderer assets; no network or Node runtime is required on iOS. Open `CodexMobile.xcodeproj`, choose the **CodexMobile** scheme, and run it on an iPhone or iPad simulator. Set a development team for a signed device build. The feature-branch GitHub workflow builds two directly downloadable device IPAs. Use the unsigned IPA with a signer that accepts unsigned input. The ad hoc IPA has a local signature that a sideloading tool can replace with your device provisioning signature.
 
 ```sh
 swift test --package-path ios

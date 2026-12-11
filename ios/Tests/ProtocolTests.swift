@@ -129,3 +129,13 @@ extension ProtocolTests {
         ])
     }
 }
+
+
+extension ProtocolTests {
+    func testDisplayMathAndInlineMathRespectCodeAndStreaming() {
+        XCTAssertEqual(ConversationMarkdown.blocks("$$\nx^2\n$$"), [.code("latex", "x^2")])
+        XCTAssertEqual(ConversationMarkdown.blocks("\\[a+b\\]"), [.code("latex", "a+b")])
+        XCTAssertEqual(ConversationMarkdown.blocks("$$\nunfinished"), [.paragraph("$$\nunfinished")])
+        XCTAssertEqual(ConversationMarkdown.inlineMath("Cost $10, but \\(x^2\\) and $a+b$."), ["x^2", "a+b"])
+    }
+}

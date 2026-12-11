@@ -33,6 +33,10 @@ public enum ConversationMarkdown {
                     index += 1
                 }
                 blocks.append(.code(start.language, code.joined(separator: "\n")))
+            } else if let math = displayMath(rows, at: index) {
+                flush()
+                blocks.append(.code("latex", math.source))
+                index = math.end
             } else if trimmed.isEmpty {
                 flush()
             } else if let title = heading(trimmed) {
@@ -60,6 +64,56 @@ public enum ConversationMarkdown {
         }
         flush()
         return blocks
+    }
+
+
+    /// Recognize only closed display delimiters; incomplete streaming text stays visible.
+    private static func displayMath(_ rows: [String], at index: Int) -> (source: String, end: Int)? {
+        let line = rows[index].trimmingCharacters(in: .whitespaces)
+        let open: String
+        let close: String
+        if line.hasPrefix("$") { open = "$"; close = "$" }
+        else if line.hasPrefix("\\[") { open = "\\["; close = "\\]" }
+        else { return nil }
+        let rest = String(line.dropFirst(open.count))
+        if rest.hasSuffix(close), rest.count > close.count {
+            return (String(rest.dropLast(close.count)), index)
+        }
+        // A complete closing delimiter must end the block.
+        var content = [rest]
+        var next = index + 1
+        while next < rows.count {
+            let candidate = rows[next].trimmingCharacters(in: .whitespaces)
+            if candidate.hasSuffix(close) {
+                content.append(String(candidate.dropLast(close.count)))
+                return (content.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), next)
+            }
+            content.append(rows[next])
+            next += 1
+        }
+        return nil
+    }
+
+    public static func inlineMath(_ source: String) -> [String] {
+        // Skip inline code and single currency amounts. Require an actual closing delimiter.
+        let pattern = #"(?<!\\)\\\(([^\n]+?)\\\)|(?<![\\$])\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?![$\w])"#
+        guard source.utf8.count <= 131_072,
+              let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        var output: [String] = []
+        let pieces = source.split(separator: Character("\u{0060}"), omittingEmptySubsequences: false)
+        for (index, piece) in pieces.enumerated() where index.isMultiple(of: 2) {
+            let text = String(piece)
+            for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                let group = match.range(at: 1).location == NSNotFound ? 2 : 1
+                guard let range = Range(match.range(at: group), in: text) else { continue }
+                let math = String(text[range])
+                // Bare numbers are much more commonly prices than equations.
+                if group == 2, math.range(of: #"^\d[\d,.]*$"#, options: .regularExpression) != nil { continue }
+                output.append(math)
+                if output.count == 32 { return output }
+            }
+        }
+        return output
     }
 
     private static func fence(_ line: String) -> (marker: Character, count: Int, language: String)? {

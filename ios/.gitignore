@@ -5,3 +5,10 @@ DerivedData/
 xcuserdata/
 *.ipa
 *.xcarchive/
+
+PreviewResources/katex.min.js
+PreviewResources/katex.min.css
+PreviewResources/mermaid.min.js
+PreviewResources/fonts/
+PreviewResources/KaTeX-LICENSE*
+PreviewResources/Mermaid-LICENSE*

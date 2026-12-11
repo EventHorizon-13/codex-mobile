@@ -1,10 +1,12 @@
 import CodexProtocol
 import SwiftUI
+@preconcurrency import WebKit
 
 struct MessageRow: View {
     let item: TranscriptItem
     var isStreaming = false
     @State private var wrapCode = true
+    @State private var preview: RichPreviewRequest?
     @Environment(\.colorScheme) private var scheme
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
 
@@ -42,6 +44,7 @@ struct MessageRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .sheet(item: $preview) { request in RichPreviewSheet(request: request) }
         case "plan":
             disclosure("Plan", icon: "list.bullet.clipboard")
         case "reasoning":
@@ -123,12 +126,24 @@ struct MessageRow: View {
     private func prose(_ text: String) -> some View {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         let styled = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-        return Text(styled)
-            .lineSpacing(3.5)
-            .textSelection(.enabled)
-            .environment(\.openURL, OpenURLAction { url in
-                ["https", "http", "mailto"].contains(url.scheme ?? "") ? .systemAction : .discarded
-            })
+        let formulas = ConversationMarkdown.inlineMath(text)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(styled)
+                .lineSpacing(3.5)
+                .textSelection(.enabled)
+                .environment(\.openURL, OpenURLAction { url in
+                    ["https", "http", "mailto"].contains(url.scheme ?? "") ? .systemAction : .discarded
+                })
+            if !formulas.isEmpty {
+                Button {
+                    preview = RichPreviewRequest(kind: .latex, sources: formulas)
+                } label: {
+                    Label("Preview LaTeX", systemImage: "function")
+                        .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.borderless)
+            }
+        }
     }
 
     private func code(_ text: String, language: String) -> some View {
@@ -137,6 +152,16 @@ struct MessageRow: View {
                 Text(language.isEmpty ? "Code" : language)
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
+                if let kind = RichPreviewRequest.Kind(language: language) {
+                    Button {
+                        preview = RichPreviewRequest(kind: kind, sources: [text])
+                    } label: {
+                        Label("Preview", systemImage: "eye")
+                            .font(.caption.weight(.medium))
+                            .frame(minHeight: 42)
+                    }
+                    .accessibilityLabel(kind.title)
+                }
                 Button { wrapCode.toggle() } label: {
                     Image(systemName: wrapCode ? "text.alignleft" : "arrow.left.and.right")
                         .frame(width: 39, height: 42)
@@ -342,4 +367,190 @@ struct DiffPresentationView: View {
             .padding(4)
             .background(changed && text != nil ? color.opacity(0.15) : .clear)
     }
+}
+
+
+private struct RichPreviewRequest: Identifiable {
+    enum Kind: String {
+        case latex, mermaid, html
+        init?(language: String) {
+            switch language.lowercased() {
+            case "latex", "tex", "math": self = .latex
+            case "mermaid": self = .mermaid
+            case "html", "htm": self = .html
+            default: return nil
+            }
+        }
+        var title: LocalizedStringKey {
+            switch self {
+            case .latex: "Preview LaTeX"
+            case .mermaid: "Preview Mermaid"
+            case .html: "Preview HTML"
+            }
+        }
+    }
+    let id = UUID()
+    let kind: Kind
+    let sources: [String]
+    var fitsLimit: Bool { sources.reduce(0) { $0 + $1.utf8.count } <= 131_072 }
+}
+
+private struct RichPreviewSheet: View {
+    let request: RichPreviewRequest
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var showSource = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if showSource || !request.fitsLimit {
+                    ScrollView {
+                        if !request.fitsLimit {
+                            Text("Preview exceeds the safe rendering size limit.")
+                                .font(.caption).foregroundStyle(.secondary).padding()
+                        }
+                        Text(request.sources.joined(separator: "\n\n"))
+                            .font(.callout.monospaced()).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding()
+                    }
+                } else {
+                    OfflinePreview(request: request, dark: scheme == .dark)
+                        .id(scheme)
+                }
+            }
+            .navigationTitle(request.kind.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button(showSource ? "Preview" : "Source") { showSource.toggle() }
+                        .disabled(!request.fitsLimit)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// An isolated, on-demand view. No message handler, native JavaScript bridge,
+/// persistent cookies, external navigation or arbitrary filesystem access.
+private struct OfflinePreview: UIViewRepresentable {
+    let request: RichPreviewRequest
+    let dark: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(handler: PreviewResourceHandler(request: request, dark: dark))
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = request.kind != .html
+        configuration.setURLSchemeHandler(context.coordinator.handler, forURLScheme: "codex-preview")
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
+        view.isOpaque = false
+        view.backgroundColor = .systemBackground
+        view.scrollView.backgroundColor = .systemBackground
+        view.load(URLRequest(url: URL(string: "codex-preview://local/index.html")!))
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.stopLoading()
+        view.navigationDelegate = nil
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        let handler: PreviewResourceHandler
+        init(handler: PreviewResourceHandler) { self.handler = handler }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard let url = navigationAction.request.url, navigationAction.targetFrame != nil else { return .cancel }
+            if url.scheme == "codex-preview", url.host == "local", url.path == "/index.html" { return .allow }
+            if handler.kind == .html, url.absoluteString == "about:srcdoc",
+               navigationAction.targetFrame?.isMainFrame == false { return .allow }
+            return .cancel
+        }
+    }
+}
+
+private final class PreviewResourceHandler: NSObject, WKURLSchemeHandler {
+    let kind: RichPreviewRequest.Kind
+    private let page: Data
+
+    init(request: RichPreviewRequest, dark: Bool) {
+        kind = request.kind
+        let foreground = dark ? "#f3f4f6" : "#151515"
+        let background = dark ? "#101113" : "#ffffff"
+        let style = "body{margin:16px;color:\(foreground);background:\(background);font:17px -apple-system,sans-serif;overflow-wrap:anywhere}pre{white-space:pre-wrap}svg{max-width:100%;height:auto}.formula{overflow-x:auto;margin:20px 0}iframe{width:100%;height:calc(100dvh - 40px);border:0}"
+        let head = "<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>\(style)</style>"
+        let document: String
+        if request.kind == .html {
+            let policy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
+            let inner = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\">" + (request.sources.first ?? "")
+            let parentPolicy = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self' about:; base-uri 'none'; form-action 'none'; object-src 'none'"
+            document = "<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"\(parentPolicy)\">\(head)</head><body><iframe title=\"HTML preview\" sandbox=\"\" referrerpolicy=\"no-referrer\" srcdoc=\"\(Self.escape(inner))\"></iframe></body></html>"
+        } else {
+            let policy = "default-src 'none'; script-src codex-preview:; style-src codex-preview: 'unsafe-inline'; font-src codex-preview:; img-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
+            let data = (try? JSONSerialization.data(withJSONObject: ["kind": request.kind.rawValue, "sources": request.sources, "dark": dark])) ?? Data()
+            let library = request.kind == .latex
+                ? "<link rel=\"stylesheet\" href=\"/katex.min.css\"><script src=\"/katex.min.js\"></script>"
+                : "<script src=\"/mermaid.min.js\"></script>"
+            document = "<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\">\(head)\(library)</head><body><div id=\"output\" data-payload=\"\(data.base64EncodedString())\">Loading preview…</div><script src=\"/preview.js\"></script></body></html>"
+        }
+        page = Data(document.utf8)
+        super.init()
+    }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url, url.scheme == "codex-preview", url.host == "local" else {
+            urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
+            return
+        }
+        let data: Data
+        let mime: String
+        if url.path == "/index.html" {
+            data = page
+            mime = "text/html"
+        } else {
+            let path = url.path
+            let staticAssets = ["/katex.min.css", "/katex.min.js", "/mermaid.min.js", "/preview.js"]
+            let fontName = (path as NSString).lastPathComponent
+            let font = path == "/fonts/\(fontName)" &&
+                fontName.range(of: #"^[A-Za-z0-9_-]+\.(woff2?|ttf)$"#, options: .regularExpression) != nil
+            guard staticAssets.contains(path) || font,
+                  let root = Bundle.main.resourceURL?.appendingPathComponent("PreviewResources", isDirectory: true),
+                  let bytes = try? Data(contentsOf: root.appendingPathComponent(String(path.dropFirst())), options: .mappedIfSafe) else {
+                urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+                return
+            }
+            data = bytes
+            switch url.pathExtension {
+            case "js": mime = "application/javascript"
+            case "css": mime = "text/css"
+            case "woff": mime = "font/woff"
+            case "woff2": mime = "font/woff2"
+            case "ttf": mime = "font/ttf"
+            default: mime = "application/octet-stream"
+            }
+        }
+        urlSchemeTask.didReceive(URLResponse(url: url, mimeType: mime, expectedContentLength: data.count,
+                                             textEncodingName: mime.hasPrefix("font/") ? nil : "utf-8"))
+        urlSchemeTask.didReceive(data)
+        urlSchemeTask.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
 }

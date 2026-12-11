@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare bundled offline renderers
+        run: bash ios/prepare-previews.sh
       - name: Record toolchain
         run: |
           xcodebuild -version
@@ -79,6 +81,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare bundled offline renderers
+        run: bash ios/prepare-previews.sh
       - name: Test the protocol and presentation package
         run: swift test --package-path ios
       - name: Build unsigned iOS device application
@@ -96,6 +100,9 @@ jobs:
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$plist")" = iPhoneOS
           test -x "$app/$executable"
+          test -s "$app/PreviewResources/katex.min.js"
+          test -s "$app/PreviewResources/mermaid.min.js"
+          test -s "$app/PreviewResources/preview.js"
           test "$(xcrun lipo -archs "$app/$executable")" = arm64
           xcrun vtool -show-build "$app/$executable"
           printf 'Executable size in bytes: %s\n' "$(stat -f '%z' "$app/$executable")"
