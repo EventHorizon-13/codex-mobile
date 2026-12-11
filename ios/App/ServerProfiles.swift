@@ -14,7 +14,9 @@ struct ServerProfile: Codable, Identifiable, Equatable, Sendable {
 
 func allowsSimulatorGateway(_ url: URL) -> Bool {
     #if DEBUG && targetEnvironment(simulator)
-    return ProcessInfo.processInfo.environment["CODEX_UI_TEST_GATEWAY"] == "1"
+    let process = ProcessInfo.processInfo
+    return (process.environment["CODEX_UI_TEST_GATEWAY"] == "1" ||
+            process.arguments.contains("--codex-ui-test-gateway"))
         && url.scheme == "http" && url.host == "localhost" && url.port == 49162
     #else
     return false

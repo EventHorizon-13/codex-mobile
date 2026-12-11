@@ -44,3 +44,12 @@
 "Reconnecting…" = "正在重连…";
 "Use your Codex-Mobile-Web HTTPS address and its enrollment token to open existing conversations." = "填写现有 Codex-Mobile-Web 的 HTTPS 地址和网页端注册令牌，即可查看原来的对话。";
 "What are we working on?" = "今天想做什么？";
+"Close History" = "关闭侧边栏";
+"Connected" = "已连接";
+"Share Response" = "分享回复";
+"Conversation Menu" = "会话菜单";
+"Medium" = "中";
+"High" = "高";
+"Low" = "低";
+"Minimal" = "最低";
+"Xhigh" = "极高";

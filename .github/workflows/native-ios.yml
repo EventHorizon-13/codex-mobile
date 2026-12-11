@@ -51,7 +51,21 @@ jobs:
           ')
           xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
             -destination "id=$device_id" -derivedDataPath ios/DerivedData/UI \
-            -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO test
+            -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            -resultBundlePath "$RUNNER_TEMP/CodexMobileUI.xcresult" test
+      - name: Export simulator screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/CodexMobileUI.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/CodexMobileUI.xcresult" \
+              --output-path "$RUNNER_TEMP/codex-screens"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: CodexMobile-simulator-previews
+          path: ${{ runner.temp }}/codex-screens
+          if-no-files-found: ignore
 
   unsigned-ipa:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'

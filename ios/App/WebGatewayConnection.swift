@@ -24,7 +24,8 @@ final class WebGatewayConnection {
         close()
         let requested = generation
         let device = profileID.uuidString
-        let saved = try? ServerProfiles.token(for: profileID, slot: "web-device")
+        let fixture = allowsSimulatorGateway(url)
+        let saved = fixture ? nil : try? ServerProfiles.token(for: profileID, slot: "web-device")
         let authenticated: JSONValue
         if let saved {
             do {
@@ -36,7 +37,7 @@ final class WebGatewayConnection {
             authenticated = try await authorize(url, device: device, value: enrollment, deviceSecret: false)
         }
         guard requested == generation else { throw CancellationError() }
-        if let secret = authenticated["deviceSecret"].string {
+        if !fixture, let secret = authenticated["deviceSecret"].string {
             try ServerProfiles.setToken(secret, for: profileID, slot: "web-device")
         }
         guard let sessionToken = authenticated["sessionToken"].string,
@@ -73,7 +74,7 @@ final class WebGatewayConnection {
                 }
             }
         }
-        if authenticated["deviceSecret"].string == nil, saved == nil {
+        if !fixture, authenticated["deviceSecret"].string == nil, saved == nil {
             // A newly approved device can now obtain its long-lived Keychain credential.
             Task {
                 guard let confirmed = try? await authorize(url, device: device, value: enrollment, deviceSecret: false),

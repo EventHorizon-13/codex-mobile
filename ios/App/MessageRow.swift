@@ -3,29 +3,39 @@ import SwiftUI
 
 struct MessageRow: View {
     let item: TranscriptItem
+    var isStreaming = false
     @State private var wrapCode = true
 
     var body: some View {
         switch item.kind {
         case "userMessage":
             Text(item.text)
+                .font(.body)
+                .lineSpacing(3)
                 .textSelection(.enabled)
                 .padding(.horizontal, 15).padding(.vertical, 11)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 21))
+                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
                 .padding(.leading, 34)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityLabel("You: \(item.text)")
         case "agentMessage":
             VStack(alignment: .leading, spacing: 8) {
                 richText(item.text)
-                if !item.text.isEmpty {
-                    Button { UIPasteboard.general.string = item.text } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.footnote).frame(width: 44, height: 36, alignment: .leading)
+                if !item.text.isEmpty, !isStreaming {
+                    HStack(spacing: 1) {
+                        Button { UIPasteboard.general.string = item.text } label: {
+                            Image(systemName: "doc.on.doc").frame(width: 37, height: 38)
+                        }
+                        .accessibilityLabel("Copy Response")
+                        ShareLink(item: item.text) {
+                            Image(systemName: "square.and.arrow.up").frame(width: 37, height: 38)
+                        }
+                        .accessibilityLabel("Share Response")
                     }
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Copy Response")
+                    .padding(.leading, -7)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,6 +117,7 @@ struct MessageRow: View {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         let styled = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         return Text(styled)
+            .lineSpacing(3.5)
             .textSelection(.enabled)
             .environment(\.openURL, OpenURLAction { url in
                 ["https", "http", "mailto"].contains(url.scheme ?? "") ? .systemAction : .discarded

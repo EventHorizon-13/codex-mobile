@@ -55,6 +55,7 @@ final class WorkspaceModel: ObservableObject {
     @Published var attachment: DraftAttachment?
     @Published var skillMention: JSONValue?
 
+    private var simulatorCredential: [UUID: String] = [:]
     private let connection = AppServerConnection()
     private let web = WebGatewayConnection()
     private var webInstance: String?
@@ -115,8 +116,12 @@ final class WorkspaceModel: ObservableObject {
                                     name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                     ? (url.host ?? "Server") : name,
                                     address: url.absoluteString)
-        if !isSameAddress { try ServerProfiles.deleteToken(for: profile.id, slot: "web-device") }
-        if !secret.isEmpty { try ServerProfiles.setToken(secret, for: profile.id) }
+        if allowsSimulatorGateway(url) {
+            if !secret.isEmpty { simulatorCredential[profile.id] = secret }
+        } else {
+            if !isSameAddress { try ServerProfiles.deleteToken(for: profile.id, slot: "web-device") }
+            if !secret.isEmpty { try ServerProfiles.setToken(secret, for: profile.id) }
+        }
         servers.removeAll { $0.id == profile.id }
         servers.append(profile)
         ServerProfiles.save(servers)
@@ -127,8 +132,12 @@ final class WorkspaceModel: ObservableObject {
     func removeServer(_ profile: ServerProfile) throws {
         if server?.id == profile.id { switchServer(nil) }
         try localStore.remove(server: profile.id)
-        try ServerProfiles.deleteToken(for: profile.id)
-        try ServerProfiles.deleteToken(for: profile.id, slot: "web-device")
+        if let url = URL(string: profile.address), allowsSimulatorGateway(url) {
+            simulatorCredential.removeValue(forKey: profile.id)
+        } else {
+            try ServerProfiles.deleteToken(for: profile.id)
+            try ServerProfiles.deleteToken(for: profile.id, slot: "web-device")
+        }
         servers.removeAll { $0.id == profile.id }
         ServerProfiles.save(servers)
     }
@@ -451,7 +460,9 @@ final class WorkspaceModel: ObservableObject {
     private func connect(_ profile: ServerProfile, epoch requested: UUID, recovering: Bool) async {
         guard requested == epoch, let url = validatedAddress(profile.address) else { return }
         do {
-            let secret = try ServerProfiles.token(for: profile.id)
+            let secret: String
+            if allowsSimulatorGateway(url), let fixture = simulatorCredential[profile.id] { secret = fixture }
+            else { secret = try ServerProfiles.token(for: profile.id) }
             if profile.isWebGateway {
                 let initData = try await web.connect(url: url, profileID: profile.id, enrollment: secret)
                 guard requested == epoch else { return }

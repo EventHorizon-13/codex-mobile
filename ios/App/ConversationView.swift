@@ -36,10 +36,10 @@ struct ConversationView: View {
     @ObservedObject var model: WorkspaceModel
     let openServers: () -> Void
     let openModels: () -> Void
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("theme") private var theme = "system"
     @AppStorage("compact") private var compact = false
+    @FocusState private var composing: Bool
     @State private var photo: PhotosPickerItem?
     @State private var approval: Approval?
     @State private var followTail = true
@@ -55,7 +55,13 @@ struct ConversationView: View {
                     Button("Manage Servers", action: openServers).buttonStyle(.borderedProminent)
                 }
             } else {
-                transcript
+                Group {
+                    if model.items.isEmpty, model.selected == nil, !model.loadingThread, model.state == .ready {
+                        emptyConversation
+                    } else {
+                        transcript
+                    }
+                }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         VStack(spacing: 8) {
                             if let notice = model.notification { noticeBar(notice) }
@@ -69,7 +75,7 @@ struct ConversationView: View {
                         }
                         .frame(maxWidth: 780)
                         .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
+                        .padding(.bottom, 7)
                     }
             }
         }
@@ -95,10 +101,24 @@ struct ConversationView: View {
         }
     }
 
+    private var emptyConversation: some View {
+        VStack(spacing: 10) {
+            Spacer()
+            Text("What are we working on?")
+                .font(.system(.largeTitle, design: .default).weight(.semibold))
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Spacer().frame(maxHeight: 44)
+        }
+        .padding(.horizontal, 22)
+        .frame(maxWidth: .infinity)
+    }
+
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: compact ? 12 : 22) {
+                LazyVStack(alignment: .leading, spacing: compact ? 17 : 28) {
                     if model.items.isEmpty {
                         if model.loadingThread || model.state == .connecting || model.state == .reconnecting {
                             ProgressView(model.state == .reconnecting ? "Reconnecting…" : "Loading…")
@@ -127,14 +147,16 @@ struct ConversationView: View {
                         .accessibilityIdentifier("history.load-earlier")
                         .id(cursor)
                     }
-                    ForEach(model.items) { item in MessageRow(item: item) }
+                    ForEach(model.items) { item in
+                        MessageRow(item: item, isStreaming: model.running && model.items.last?.id == item.id)
+                    }
                     Color.clear.frame(height: 1).id("transcript-bottom")
                         .onAppear { pinnedBottom = true }
                         .onDisappear { pinnedBottom = false }
                 }
                 .frame(maxWidth: 750)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .padding(.horizontal, 19)
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -145,7 +167,7 @@ struct ConversationView: View {
                 }
             }
             .simultaneousGesture(DragGesture().onChanged { _ in followTail = false })
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: .bottom) {
                 if !pinnedBottom {
                     Button {
                         followTail = true
@@ -155,101 +177,148 @@ struct ConversationView: View {
                         Image(systemName: "arrow.down").frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Jump to Latest Message")
-                    .background(.regularMaterial, in: Circle())
-                    .padding()
+                    .buttonStyle(.plain)
+                    .modifier(ChatControlSurface(shape: Circle()))
+                    .padding(.bottom, 8)
                 }
             }
         }
     }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let attachment = model.attachment, let image = UIImage(data: attachment.data) {
-                HStack {
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: 46, height: 46).clipShape(RoundedRectangle(cornerRadius: 8))
-                    Text("Image attached").font(.caption)
-                    Button { model.attachment = nil; photo = nil } label: { Label("Remove", systemImage: "xmark") }
-                        .labelStyle(.iconOnly)
-                        .frame(width: 44, height: 44)
-                }
-                .padding(.leading, 9)
-            }
-            if let skill = model.skillMention?["name"].string {
-                HStack {
-                    Label(skill, systemImage: "sparkles").font(.caption)
-                    Button { model.skillMention = nil } label: { Label("Remove Skill", systemImage: "xmark") }
-                        .labelStyle(.iconOnly)
-                        .frame(width: 44, height: 44)
-                }
-                .padding(.leading, 12)
-            }
-            HStack(alignment: .bottom, spacing: 2) {
-                Menu {
-                    PhotosPicker(selection: $photo, matching: .images) {
-                        Label("Attach Photo", systemImage: "photo")
+        VStack(spacing: 8) {
+            if model.state == .ready {
+                Button(action: openModels) {
+                    HStack(spacing: 6) {
+                        Text(model.modelButtonTitle).fontWeight(.semibold).lineLimit(1)
+                        if let effort = model.reasoningEffort {
+                            Text(LocalizedStringKey(effort.capitalized)).foregroundStyle(.secondary)
+                        }
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
                     }
-                    if !model.items.isEmpty {
+                    .font(.subheadline)
+                    .frame(minHeight: 34)
+                    .padding(.horizontal, 10)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Choose Model")
+                .accessibilityValue(model.modelButtonTitle)
+                .accessibilityIdentifier("composer.models")
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                if let attachment = model.attachment, let image = UIImage(data: attachment.data) {
+                    HStack(spacing: 9) {
+                        Image(uiImage: image).resizable().scaledToFill()
+                            .frame(width: 43, height: 43).clipShape(RoundedRectangle(cornerRadius: 9))
+                        Text("Image attached").font(.caption)
                         Button {
-                            exportFormat = "markdown"
-                            export = true
-                        } label: { Label("Export Loaded Messages as Markdown", systemImage: "square.and.arrow.up") }
+                            model.attachment = nil
+                            photo = nil
+                        } label: {
+                            Image(systemName: "xmark").frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Remove Image")
+                    }
+                    .padding(.leading, 13)
+                    .padding(.top, 8)
+                }
+                if let skill = model.skillMention?["name"].string {
+                    HStack(spacing: 6) {
+                        Label(skill, systemImage: "sparkles").font(.caption)
                         Button {
-                            exportFormat = "json"
-                            export = true
-                        } label: { Label("Export Loaded Messages as JSON", systemImage: "doc.text") }
+                            model.skillMention = nil
+                        } label: {
+                            Image(systemName: "xmark").frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Remove Skill")
                     }
-                } label: {
-                    Image(systemName: "plus").frame(width: 44, height: 44)
+                    .padding(.leading, 14)
                 }
-                .accessibilityLabel("Conversation Actions")
-                TextField(model.running ? LocalizedStringKey("Guide the active turn") : LocalizedStringKey("Message Codex"),
-                          text: $model.draft, axis: .vertical)
-                    .lineLimit(1...7)
-                    .padding(.vertical, 12)
-                    .accessibilityIdentifier("composer.message")
-                if model.running {
-                    Button { Task { await model.interrupt() } } label: {
-                        Image(systemName: "stop.fill").frame(width: 44, height: 44)
+                ZStack(alignment: .bottom) {
+                    TextField(model.running ? LocalizedStringKey("Guide the active turn") : LocalizedStringKey("Message Codex"),
+                              text: $model.draft, axis: .vertical)
+                        .font(.body)
+                        .lineLimit(1...7)
+                        .focused($composing)
+                        .padding(.leading, expandedComposer ? 15 : 50)
+                        .padding(.trailing, expandedComposer ? 15 : trailingComposerInset)
+                        .padding(.top, expandedComposer ? 12 : 8)
+                        .padding(.bottom, expandedComposer ? 51 : 8)
+                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                        .accessibilityIdentifier("composer.message")
+                    HStack(spacing: 4) {
+                        composerActions
+                        Spacer(minLength: 10)
+                        if model.running { stopButton }
+                        if !model.running || hasDraft { sendButton }
                     }
-                    .accessibilityLabel("Interrupt Turn")
-                    .disabled(model.state != .ready)
+                    .padding(.horizontal, 3)
+                    .padding(.bottom, expandedComposer ? 3 : 0)
                 }
-                Button {
-                    Task { await model.send() }
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 35, height: 35)
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                        .background(Color.primary, in: Circle())
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(model.running ? "Guide Turn" : "Send Message")
-                .accessibilityIdentifier("composer.send")
-                .disabled(model.state != .ready || model.busy || model.loadingThread ||
-                          (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-                           model.attachment == nil && model.skillMention == nil))
-            }
-            Button(action: openModels) {
-                HStack(spacing: 6) {
-                    Image(systemName: "slider.horizontal.3")
-                    Text(model.modelButtonTitle).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 11)
-                .frame(minHeight: 38)
+                .padding(.horizontal, 2)
             }
             .buttonStyle(.plain)
-            .disabled(model.state != .ready)
-            .accessibilityLabel("Choose Model")
-            .accessibilityValue(model.modelButtonTitle)
-            .accessibilityIdentifier("composer.models")
+            .padding(3)
+            .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: expandedComposer ? 26 : 24)))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: expandedComposer)
         }
-        .padding(5)
-        .modifier(ComposerSurface(opaque: reduceTransparency))
+    }
+
+    private var expandedComposer: Bool { composing || model.draft.contains("\n") }
+
+    private var hasDraft: Bool {
+        !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            model.attachment != nil || model.skillMention != nil
+    }
+
+    private var trailingComposerInset: CGFloat { model.running && hasDraft ? 90 : 49 }
+
+    private var composerActions: some View {
+        Menu {
+            PhotosPicker(selection: $photo, matching: .images) {
+                Label("Attach Photo", systemImage: "photo")
+            }
+            if !model.items.isEmpty {
+                Button {
+                    exportFormat = "markdown"
+                    export = true
+                } label: { Label("Export Loaded Messages as Markdown", systemImage: "square.and.arrow.up") }
+                Button {
+                    exportFormat = "json"
+                    export = true
+                } label: { Label("Export Loaded Messages as JSON", systemImage: "doc.text") }
+            }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 22, weight: .medium))
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Conversation Actions")
+    }
+
+    private var stopButton: some View {
+        Button { Task { await model.interrupt() } } label: {
+            Image(systemName: "stop.fill").font(.system(size: 14, weight: .semibold))
+                .frame(width: 34, height: 34)
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .background(Color.primary, in: Circle())
+                .frame(width: 43, height: 44)
+        }
+        .accessibilityLabel("Interrupt Turn")
+        .disabled(model.state != .ready)
+    }
+
+    private var sendButton: some View {
+        Button { Task { await model.send() } } label: {
+            Image(systemName: "arrow.up").font(.system(size: 17, weight: .semibold))
+                .frame(width: 34, height: 34)
+                .foregroundStyle(hasDraft ? Color(uiColor: .systemBackground) : Color.secondary)
+                .background(hasDraft ? Color.primary : Color(uiColor: .tertiarySystemFill), in: Circle())
+                .frame(width: 43, height: 44)
+        }
+        .accessibilityLabel(model.running ? "Guide Turn" : "Send Message")
+        .accessibilityIdentifier("composer.send")
+        .disabled(model.state != .ready || model.busy || model.loadingThread || !hasDraft)
     }
 
     private var approvalMenu: some View {
@@ -327,20 +396,6 @@ struct ConversationView: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(24)
-    }
-}
-
-private struct ComposerSurface: ViewModifier {
-    let opaque: Bool
-
-    func body(content: Content) -> some View {
-        if opaque {
-            content.background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 25))
-        } else if #available(iOS 26, *) {
-            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 25))
-        } else {
-            content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 25))
-        }
     }
 }
 
