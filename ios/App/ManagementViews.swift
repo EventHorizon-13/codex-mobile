@@ -1,5 +1,6 @@
 import CodexProtocol
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ServerManagementView: View {
     @ObservedObject var model: WorkspaceModel
@@ -435,10 +436,15 @@ struct ExtensionsView: View {
 }
 
 struct SettingsView: View {
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("theme") private var theme = "system"
     @AppStorage("accent") private var accent = "blue"
+    @AppStorage("chatBackground") private var chatBackground = ""
     @AppStorage("compact") private var compact = false
     @AppStorage("appLock") private var appLock = false
+    @State private var importingTheme = false
+    @State private var exportingTheme = false
+    @State private var themeError: String?
 
     var body: some View {
         NavigationStack {
@@ -463,15 +469,55 @@ struct SettingsView: View {
                         Text("Blue").tag("blue")
                         Text("Purple").tag("purple")
                         Text("Teal").tag("teal")
+                        if ChatTheme.color(accent) != nil { Text("Custom").tag(accent) }
                     }
+                    ColorPicker("Custom Accent", selection: Binding(
+                        get: { ChatTheme.color(accent) ?? (accent == "purple" ? .purple : accent == "teal" ? .teal : .blue) },
+                        set: { accent = ChatTheme.hex($0) }
+                    ), supportsOpacity: false)
+                    ColorPicker("Conversation Background", selection: Binding(
+                        get: { ChatTheme.color(chatBackground) ?? ChatPalette(scheme: scheme).canvas },
+                        set: { chatBackground = ChatTheme.hex($0) }
+                    ), supportsOpacity: false)
+                    .disabled(theme == "black")
                     Toggle("Compact Conversations", isOn: $compact)
+                    Button("Import Theme") { importingTheme = true }
+                    Button("Export Theme") { exportingTheme = true }
+                    Button("Reset Appearance") { applyTheme(ChatTheme()) }
                 }
                 Section("Privacy") { Toggle("Require Device Authentication", isOn: $appLock) }
                 Section("About") { Text("Codex Mobile is an independent Codex client.") }
             }
             .navigationTitle("Settings")
             .doneToolbar()
+            .fileImporter(isPresented: $importingTheme, allowedContentTypes: [.json]) { result in
+                do {
+                    let url = try result.get()
+                    let opened = url.startAccessingSecurityScopedResource()
+                    defer { if opened { url.stopAccessingSecurityScopedResource() } }
+                    let file = try FileHandle(forReadingFrom: url)
+                    defer { try? file.close() }
+                    applyTheme(try ChatTheme.decode(file.read(upToCount: 16_385) ?? Data()))
+                } catch { themeError = error.localizedDescription }
+            }
+            .fileExporter(isPresented: $exportingTheme,
+                          document: ChatTheme(appearance: theme, accent: accent, background: chatBackground, compact: compact),
+                          contentType: .json, defaultFilename: "Codex-Mobile-Theme.json") { result in
+                if case .failure(let error) = result { themeError = error.localizedDescription }
+            }
+            .alert("Theme Error", isPresented: Binding(
+                get: { themeError != nil }, set: { if !$0 { themeError = nil } }
+            )) {
+                Button("OK", role: .cancel) { themeError = nil }
+            } message: { Text(themeError ?? "") }
         }
+    }
+
+    private func applyTheme(_ value: ChatTheme) {
+        theme = value.appearance
+        accent = value.accent
+        chatBackground = value.background
+        compact = value.compact
     }
     private var themeLabel: LocalizedStringKey {
         switch theme {

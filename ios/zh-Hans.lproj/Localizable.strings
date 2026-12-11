@@ -73,3 +73,10 @@
 "Allow microphone and speech recognition access in Settings." = "请在系统设置中允许麦克风和语音识别。";
 "Dictation stopped before recognizing speech." = "听写已结束，未识别到语音。";
 "The microphone is unavailable." = "麦克风不可用。";
+"Custom" = "自定义";
+"Custom Accent" = "自定义强调色";
+"Conversation Background" = "会话背景";
+"Import Theme" = "导入主题";
+"Export Theme" = "导出主题";
+"Reset Appearance" = "恢复默认外观";
+"Theme Error" = "主题操作失败";

@@ -38,8 +38,8 @@ struct ConversationView: View {
     let openModels: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.chatBackground) private var chatBackground
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
-    @AppStorage("theme") private var theme = "system"
     @AppStorage("compact") private var compact = false
     @FocusState private var composing: Bool
     @State private var photo: PhotosPickerItem?
@@ -87,7 +87,7 @@ struct ConversationView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            (theme == "black" ? Color.black : palette.canvas).ignoresSafeArea()
+            (chatBackground ?? palette.canvas).ignoresSafeArea()
         }
         .onChange(of: model.selected?.id) { _ in resetComposerControls() }
         .onDisappear(perform: resetComposerControls)

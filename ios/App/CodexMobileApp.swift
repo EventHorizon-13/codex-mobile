@@ -1,5 +1,6 @@
 import LocalAuthentication
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct CodexMobileApp: App {
@@ -7,6 +8,7 @@ struct CodexMobileApp: App {
     @Environment(\.scenePhase) private var phase
     @AppStorage("theme") private var theme = "system"
     @AppStorage("accent") private var accent = "blue"
+    @AppStorage("chatBackground") private var chatBackground = ""
     @AppStorage("appLock") private var appLock = false
     @State private var unlocked = false
     @State private var authenticating = false
@@ -32,7 +34,8 @@ struct CodexMobileApp: App {
                 }
             }
             .preferredColorScheme(theme == "system" ? nil : theme == "light" ? .light : .dark)
-            .tint(accent == "purple" ? .purple : accent == "teal" ? .teal : .blue)
+            .tint(ChatTheme.color(accent) ?? (accent == "purple" ? .purple : accent == "teal" ? .teal : .blue))
+            .environment(\.chatBackground, theme == "black" ? .black : ChatTheme.color(chatBackground))
             .onChange(of: phase) { newPhase in
                 model.setForeground(newPhase == .active)
                 if newPhase == .background { unlocked = false }
@@ -55,5 +58,66 @@ struct CodexMobileApp: App {
                 if phase == .active { unlocked = allowed }
             } catch { lockError = error.localizedDescription }
         }
+    }
+}
+
+struct ChatTheme: Codable, FileDocument {
+    var appearance = "system"
+    var accent = "blue"
+    var background = ""
+    var compact = false
+
+    static var readableContentTypes: [UTType] { [.json] }
+
+    init(appearance: String = "system", accent: String = "blue", background: String = "", compact: Bool = false) {
+        self.appearance = appearance
+        self.accent = accent
+        self.background = background
+        self.compact = compact
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self = try Self.decode(data)
+    }
+
+    static func decode(_ data: Data) throws -> Self {
+        guard data.count <= 16_384 else { throw CocoaError(.fileReadCorruptFile) }
+        let theme = try JSONDecoder().decode(Self.self, from: data)
+        guard ["system", "light", "dark", "black"].contains(theme.appearance),
+              ["blue", "purple", "teal"].contains(theme.accent) || color(theme.accent) != nil,
+              theme.background.isEmpty || color(theme.background) != nil else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return theme
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return FileWrapper(regularFileWithContents: try encoder.encode(self))
+    }
+
+    static func color(_ hex: String) -> Color? {
+        guard hex.count == 6, let rgb = UInt32(hex, radix: 16) else { return nil }
+        return Color(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
+                     blue: Double(rgb & 255) / 255)
+    }
+
+    @MainActor static func hex(_ color: Color) -> String {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return "" }
+        return [red, green, blue].map { String(format: "%02x", Int((min(max($0, 0), 1) * 255).rounded())) }.joined()
+    }
+}
+
+private struct ChatBackgroundKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+extension EnvironmentValues {
+    var chatBackground: Color? {
+        get { self[ChatBackgroundKey.self] }
+        set { self[ChatBackgroundKey.self] = newValue }
     }
 }

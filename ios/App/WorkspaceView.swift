@@ -14,6 +14,7 @@ struct WorkspaceView: View {
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.chatBackground) private var chatBackground
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
     @AppStorage("lastCodexServer") private var lastServer = ""
     @State private var destination: Destination?
@@ -111,7 +112,8 @@ struct WorkspaceView: View {
             .padding(.bottom, 8)
             .background(alignment: .top) {
                 if #unavailable(iOS 26) {
-                    LinearGradient(colors: [palette.canvas, palette.canvas.opacity(0.85), .clear],
+                    let background = chatBackground ?? palette.canvas
+                    LinearGradient(colors: [background, background.opacity(0.85), .clear],
                                    startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea(edges: .top)
                         .allowsHitTesting(false)
@@ -138,51 +140,46 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Conversations")
                 .buttonStyle(.plain)
             }
-            VStack(alignment: .leading, spacing: 3) {
-                if let title = model.selected?.title {
-                    Text(title).font(.system(.subheadline, design: .default).weight(.semibold))
-                        .lineLimit(1).truncationMode(.tail)
-                } else {
-                    Text("Codex Mobile").font(.system(.headline, design: .default).weight(.semibold)).lineLimit(1)
-                }
+            Menu {
                 if let context = conversationContext {
-                    Text(context).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(context)
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-
-            HStack(spacing: 2) {
+                Button { destination = .models } label: { Label("Choose Model", systemImage: "slider.horizontal.3") }
+                Button { destination = .projects } label: { Label("Projects", systemImage: "folder") }
+                if model.webWorkspaceForTools != nil, model.usesWebGateway {
+                    Button { destination = .workspace } label: { Label("Files & Changes", systemImage: "folder.badge.gearshape") }
+                }
+                Button { destination = .servers } label: { Label("Servers", systemImage: "server.rack") }
                 if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
                     Button { toggleReadAloud(response.text) } label: {
-                        Image(systemName: "waveform").font(.system(size: 17, weight: .medium))
-                            .frame(width: 42, height: 44)
+                        Label("Read Latest Response Aloud", systemImage: "waveform")
                     }
-                    .accessibilityLabel("Read Latest Response Aloud")
-                } else {
-                    Button { model.newConversation() } label: {
-                        Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .medium))
-                            .frame(width: 42, height: 44)
-                    }
-                    .accessibilityLabel("New Conversation")
                 }
-                Menu {
-                    Button { model.newConversation() } label: { Label("New Conversation", systemImage: "square.and.pencil") }
-                    Button { destination = .models } label: { Label("Choose Model", systemImage: "slider.horizontal.3") }
-                    Button { destination = .projects } label: { Label("Projects", systemImage: "folder") }
-                    if model.webWorkspaceForTools != nil, model.usesWebGateway {
-                        Button { destination = .workspace } label: { Label("Files & Changes", systemImage: "folder.badge.gearshape") }
+            } label: {
+                HStack(spacing: 6) {
+                    if let title = model.selected?.title {
+                        Text(title)
+                    } else {
+                        Text("Codex Mobile")
                     }
-                    Button { destination = .servers } label: { Label("Servers", systemImage: "server.rack") }
-                } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 37, height: 44)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
-                .accessibilityLabel("Conversation Menu")
+                .font(.headline)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 2)
             .buttonStyle(.plain)
-            .modifier(ChatControlSurface(shape: Capsule()))
+            .accessibilityIdentifier("chat.conversation-menu")
+
+            Button { model.newConversation() } label: {
+                Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .medium))
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("New Conversation")
+            .buttonStyle(.plain)
+            .modifier(ChatControlSurface(shape: Circle()))
         }
     }
 
