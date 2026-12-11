@@ -72,7 +72,7 @@ public enum ConversationMarkdown {
         let line = rows[index].trimmingCharacters(in: .whitespaces)
         let open: String
         let close: String
-        if line.hasPrefix("$") { open = "$"; close = "$" }
+        if line.hasPrefix("$$") { open = "$$"; close = "$$" }
         else if line.hasPrefix("\\[") { open = "\\["; close = "\\]" }
         else { return nil }
         let rest = String(line.dropFirst(open.count))
