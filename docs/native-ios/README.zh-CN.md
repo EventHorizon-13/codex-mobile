@@ -6,7 +6,7 @@
 
 ## 构建
 
-用 Xcode 26 或更新版打开 `ios/CodexMobile.xcodeproj`，选择 **CodexMobile** scheme 和模拟器运行。真机安装需要有效签名。工作流提供模拟器构建、协议单测、UI 测试，以及手动触发的未签名 IPA 构建。
+用 Xcode 26 或更新版打开 `ios/CodexMobile.xcodeproj`，选择 **CodexMobile** scheme 和模拟器运行。真机安装需要有效签名。功能分支工作流提供模拟器构建、协议单测、UI 测试，以及可直接下载的未签名 IPA 和 ad hoc IPA。若 SideStore 处理未签名包失败，可用 ad hoc 版让 SideStore 重新签名。
 
 ```sh
 swift test --package-path ios

@@ -6,7 +6,7 @@ This independent native SwiftUI client connects to a trusted Codex App Server en
 
 ## Build on macOS
 
-Use Xcode 26 or later. Open `CodexMobile.xcodeproj`, choose the **CodexMobile** scheme, and run it on an iPhone or iPad simulator. Set a development team for a signed device build. The GitHub workflow builds an unsigned device IPA when manually dispatched. A compatible development or sideloading signature is required to install that IPA.
+Use Xcode 26 or later. Open `CodexMobile.xcodeproj`, choose the **CodexMobile** scheme, and run it on an iPhone or iPad simulator. Set a development team for a signed device build. The feature-branch GitHub workflow builds two directly downloadable device IPAs. Use the unsigned IPA with a signer that accepts unsigned input. The ad hoc IPA has a local signature that a sideloading tool can replace with your device provisioning signature.
 
 ```sh
 swift test --package-path ios
