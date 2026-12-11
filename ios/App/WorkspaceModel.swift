@@ -198,13 +198,22 @@ final class WorkspaceModel: ObservableObject {
         loadDraft()
     }
 
-    var modelButtonTitle: String {
-        if let preferredModel {
-            let row = availableModels.first { $0["model"].string == preferredModel }
-            return row?["displayName"].string ?? preferredModel
+    var selectedCatalogModel: JSONValue? {
+        if let id = preferredModel ?? selected?.model {
+            return availableModels.first { $0["model"].string == id || $0["id"].string == id }
         }
-        if let current = selected?.model, !current.isEmpty { return current }
-        return availableModels.first { $0["isDefault"].boolean == true }?["displayName"].string ?? "Choose Model"
+        return availableModels.first { $0["isDefault"].boolean == true }
+    }
+
+    var modelButtonTitle: String {
+        if let name = selectedCatalogModel?["displayName"].string {
+            return name.components(separatedBy: " · ").last ?? name
+        }
+        return preferredModel ?? selected?.model ?? "Choose Model"
+    }
+
+    var displayedReasoningEffort: String? {
+        reasoningEffort ?? selectedCatalogModel?["defaultReasoningEffort"].string
     }
 
     func chooseModel(_ id: String?, effort: String? = nil) {

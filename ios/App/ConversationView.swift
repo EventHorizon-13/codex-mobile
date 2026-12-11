@@ -37,6 +37,9 @@ struct ConversationView: View {
     let openServers: () -> Void
     let openModels: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+    private var palette: ChatPalette { ChatPalette(scheme: scheme) }
     @AppStorage("theme") private var theme = "system"
     @AppStorage("compact") private var compact = false
     @FocusState private var composing: Bool
@@ -80,7 +83,9 @@ struct ConversationView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme == "black" ? Color.black : Color(uiColor: .systemBackground))
+        .background {
+            (theme == "black" ? Color.black : palette.canvas).ignoresSafeArea()
+        }
         .sheet(item: $approval) { request in approvalSheet(request) }
         .task(id: photo) {
             guard let photo else { return }
@@ -105,7 +110,8 @@ struct ConversationView: View {
         VStack(spacing: 10) {
             Spacer()
             Text("What are we working on?")
-                .font(.system(.largeTitle, design: .default).weight(.semibold))
+                .font(.system(.largeTitle, design: .default).weight(.medium))
+                .tracking(-0.95)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
@@ -118,7 +124,7 @@ struct ConversationView: View {
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: compact ? 17 : 28) {
+                LazyVStack(alignment: .leading, spacing: compact ? 16 : 25) {
                     if model.items.isEmpty {
                         if model.loadingThread || model.state == .connecting || model.state == .reconnecting {
                             ProgressView(model.state == .reconnecting ? "Reconnecting…" : "Loading…")
@@ -141,8 +147,14 @@ struct ConversationView: View {
                             }
                         } label: {
                             Label("Load Earlier Messages", systemImage: "clock.arrow.circlepath")
-                                .frame(minHeight: 44)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 13)
+                                .frame(minHeight: 41)
+                                .background(palette.field, in: Capsule())
                         }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
                         .disabled(model.loadingThread)
                         .accessibilityIdentifier("history.load-earlier")
                         .id(cursor)
@@ -186,83 +198,116 @@ struct ConversationView: View {
     }
 
     private var composer: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 7) {
             if model.state == .ready {
                 Button(action: openModels) {
                     HStack(spacing: 6) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                         Text(model.modelButtonTitle).fontWeight(.semibold).lineLimit(1)
-                        if let effort = model.reasoningEffort {
+                        if let effort = model.displayedReasoningEffort {
+                            Capsule().fill(palette.hairline).frame(width: 1, height: 12)
                             Text(LocalizedStringKey(effort.capitalized)).foregroundStyle(.secondary)
                         }
-                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
-                    .font(.subheadline)
+                    .font(.caption)
                     .frame(minHeight: 34)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
+                    .background(palette.field, in: Capsule())
+                    .overlay { Capsule().strokeBorder(palette.hairline, lineWidth: 1) }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Choose Model")
                 .accessibilityValue(model.modelButtonTitle)
                 .accessibilityIdentifier("composer.models")
             }
-            VStack(alignment: .leading, spacing: 2) {
-                if let attachment = model.attachment, let image = UIImage(data: attachment.data) {
-                    HStack(spacing: 9) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                            .frame(width: 43, height: 43).clipShape(RoundedRectangle(cornerRadius: 9))
-                        Text("Image attached").font(.caption)
-                        Button {
-                            model.attachment = nil
-                            photo = nil
-                        } label: {
-                            Image(systemName: "xmark").frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Remove Image")
-                    }
-                    .padding(.leading, 13)
-                    .padding(.top, 8)
+            HStack(alignment: .bottom, spacing: 8) {
+                if !expandedComposer {
+                    composerActions
+                        .buttonStyle(.plain)
+                        .modifier(ChatControlSurface(shape: Circle()))
+                        .padding(.bottom, 2)
                 }
-                if let skill = model.skillMention?["name"].string {
-                    HStack(spacing: 6) {
-                        Label(skill, systemImage: "sparkles").font(.caption)
-                        Button {
-                            model.skillMention = nil
-                        } label: {
-                            Image(systemName: "xmark").frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Remove Skill")
-                    }
-                    .padding(.leading, 14)
-                }
-                ZStack(alignment: .bottom) {
-                    TextField(model.running ? LocalizedStringKey("Guide the active turn") : LocalizedStringKey("Message Codex"),
-                              text: $model.draft, axis: .vertical)
-                        .font(.body)
-                        .lineLimit(1...7)
-                        .focused($composing)
-                        .padding(.leading, expandedComposer ? 15 : 50)
-                        .padding(.trailing, expandedComposer ? 15 : trailingComposerInset)
-                        .padding(.top, expandedComposer ? 12 : 8)
-                        .padding(.bottom, expandedComposer ? 51 : 8)
-                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                        .accessibilityIdentifier("composer.message")
-                    HStack(spacing: 4) {
-                        composerActions
-                        Spacer(minLength: 10)
-                        if model.running { stopButton }
-                        if !model.running || hasDraft { sendButton }
-                    }
-                    .padding(.horizontal, 3)
-                    .padding(.bottom, expandedComposer ? 3 : 0)
-                }
-                .padding(.horizontal, 2)
+                composerField
             }
-            .buttonStyle(.plain)
-            .padding(3)
-            .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: expandedComposer ? 26 : 24)))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: expandedComposer)
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: expandedComposer)
+    }
+
+    private var composerField: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let attachment = model.attachment, let image = UIImage(data: attachment.data) {
+                HStack(spacing: 9) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: 43, height: 43).clipShape(RoundedRectangle(cornerRadius: 9))
+                    Text("Image attached").font(.caption)
+                    Button {
+                        model.attachment = nil
+                        photo = nil
+                    } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Remove Image")
+                }
+                .padding(.leading, 13)
+                .padding(.top, 8)
+            }
+            if let skill = model.skillMention?["name"].string {
+                HStack(spacing: 6) {
+                    Label(skill, systemImage: "sparkles").font(.caption)
+                    Button {
+                        model.skillMention = nil
+                    } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Remove Skill")
+                }
+                .padding(.leading, 14)
+            }
+            ZStack(alignment: .bottom) {
+                TextField(model.running ? LocalizedStringKey("Guide the active turn") : LocalizedStringKey("Message Codex"),
+                          text: $model.draft, axis: .vertical)
+                    .font(.body)
+                    .lineLimit(1...7)
+                    .focused($composing)
+                    .padding(.leading, 15)
+                    .padding(.trailing, expandedComposer ? 15 : trailingComposerInset)
+                    .padding(.top, expandedComposer ? 13 : 9)
+                    .padding(.bottom, expandedComposer ? 49 : 9)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .accessibilityIdentifier("composer.message")
+                HStack(spacing: 4) {
+                    if expandedComposer { composerActions }
+                    Spacer(minLength: 10)
+                    if model.running { stopButton }
+                    if !model.running || hasDraft { sendButton }
+                }
+                .padding(.horizontal, 4)
+                .padding(.bottom, expandedComposer ? 2 : 0)
+            }
+            .padding(.horizontal, 2)
+        }
+        .buttonStyle(.plain)
+        .padding(3)
+        .background {
+            if reduceTransparency {
+                RoundedRectangle(cornerRadius: expandedComposer ? 27 : 25).fill(palette.field)
+            } else {
+                RoundedRectangle(cornerRadius: expandedComposer ? 27 : 25).fill(.thinMaterial)
+            }
+        }
+        .background {
+            RoundedRectangle(cornerRadius: expandedComposer ? 27 : 25).fill(palette.field.opacity(0.64))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: expandedComposer ? 27 : 25)
+                .strokeBorder(palette.hairline, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: scheme == .dark ? .black.opacity(0.21) : .black.opacity(0.07),
+                radius: 12, x: 0, y: 5)
     }
 
     private var expandedComposer: Bool { composing || model.draft.contains("\n") }
@@ -313,7 +358,7 @@ struct ConversationView: View {
             Image(systemName: "arrow.up").font(.system(size: 17, weight: .semibold))
                 .frame(width: 34, height: 34)
                 .foregroundStyle(hasDraft ? Color(uiColor: .systemBackground) : Color.secondary)
-                .background(hasDraft ? Color.primary : Color(uiColor: .tertiarySystemFill), in: Circle())
+                .background(hasDraft ? Color.primary : palette.hairline, in: Circle())
                 .frame(width: 43, height: 44)
         }
         .accessibilityLabel(model.running ? "Guide Turn" : "Send Message")

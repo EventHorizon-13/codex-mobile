@@ -14,7 +14,7 @@ const turns = [{
 }];
 const models = ['a', 'b'].map((suffix, index) => ({
   id: 'go:model-' + suffix, model: 'go:model-' + suffix, displayName: 'Model ' + suffix.toUpperCase(),
-  isDefault: index === 0, supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],
+  isDefault: index === 0, defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],
 }));
 
 const http = createServer((request, response) => {

@@ -182,59 +182,159 @@ struct ProjectView: View {
 
 struct ModelsView: View {
     @ObservedObject var model: WorkspaceModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var models: [JSONValue] = []
     @State private var cursor: String?
     @State private var message: String?
     @State private var loading = false
+    @State private var query = ""
 
-    var body: some View {
-        NavigationStack {
-            List {
-                if let message { Text(message).foregroundStyle(.secondary) }
-                Section("Model for Upcoming Turns") {
-                    modelButton("Server Default", value: nil)
-                    ForEach(models.compactMap { entry in entry["model"].string }.uniqued(), id: \.self) { id in
-                        let entry = models.first { $0["model"].string == id }
-                        modelButton(entry?["displayName"].string ?? id, value: id)
-                    }
-                    if cursor != nil { Button("More Models") { Task { await load(more: true) } }.disabled(loading) }
-                }
-                if let selected = models.first(where: { $0["model"].string == model.preferredModel }) {
-                    let levels = selected["supportedReasoningEfforts"].array.compactMap { $0["reasoningEffort"].string }
-                    if !levels.isEmpty {
-                        Picker("Reasoning Effort", selection: Binding(
-                            get: { model.reasoningEffort },
-                            set: { model.chooseModel(model.preferredModel, effort: $0) }
-                        )) {
-                            Text("Server Default").tag(Optional<String>.none)
-                            ForEach(levels, id: \.self) { level in
-                                Text(level.capitalized).tag(Optional(level))
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Models")
-            .doneToolbar()
-            .task { await load() }
-            .refreshable { await load() }
-        }
+    private var palette: ChatPalette { ChatPalette(scheme: scheme) }
+    private var selected: JSONValue? {
+        models.first { $0["model"].string == model.preferredModel } ?? model.selectedCatalogModel
+    }
+    private var levels: [String] {
+        selected?["supportedReasoningEfforts"].array.compactMap { $0["reasoningEffort"].string } ?? []
+    }
+    private var modelIDs: [String] {
+        models.compactMap { entry in
+            guard let id = entry["model"].string else { return nil }
+            let title = entry["displayName"].string ?? id
+            return query.isEmpty || id.localizedCaseInsensitiveContains(query) ||
+                title.localizedCaseInsensitiveContains(query) ? id : nil
+        }.uniqued()
     }
 
-    private func modelButton(_ name: String, value: String?) -> some View {
-        Button {
+    var body: some View {
+        VStack(spacing: 0) {
+            sheetHeader
+            if models.count > 7 { search }
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if let message {
+                        Text(message).font(.footnote).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                    }
+                    if query.isEmpty { modelButton("Server Default", value: nil, subtitle: nil) }
+                    ForEach(modelIDs, id: \.self) { id in
+                        let row = models.first { $0["model"].string == id }
+                        let name = row?["displayName"].string ?? id
+                        let parts = name.components(separatedBy: " · ")
+                        modelButton(parts.last ?? name, value: id, subtitle: parts.count > 1 ? parts.first : nil)
+                    }
+                    if cursor != nil {
+                        Button("More Models") { Task { await load(more: true) } }
+                            .disabled(loading).font(.subheadline).padding(13)
+                    }
+                    if loading {
+                        ProgressView().frame(maxWidth: .infinity).padding()
+                    }
+                }
+                .padding(.horizontal, 17)
+                .padding(.bottom, 9)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await load() }
+            if !levels.isEmpty { effortPicker }
+        }
+        .background(palette.canvas.ignoresSafeArea())
+        .task { await load() }
+        .presentationBackgroundForModels(palette.canvas)
+    }
+
+    private var sheetHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Models").font(.system(.title2, design: .default).weight(.semibold)).tracking(-0.45)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button("Done") { dismiss() }
+                .buttonStyle(.plain).font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.accent)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .padding(.horizontal, 20).padding(.top, 9)
+    }
+
+    private var search: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(.secondary)
+            TextField("Search Models", text: $query).textInputAutocapitalization(.never)
+        }
+        .padding(.horizontal, 13).frame(minHeight: 41)
+        .background(palette.field, in: RoundedRectangle(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(palette.hairline, lineWidth: 1) }
+        .padding(.horizontal, 19).padding(.vertical, 8)
+    }
+
+    private func modelButton(_ name: String, value: String?, subtitle: String?) -> some View {
+        let checked = model.preferredModel == value
+        return Button {
             model.chooseModel(value)
         } label: {
-            HStack {
-                Text(name)
-                Spacer()
-                if model.preferredModel == value { Image(systemName: "checkmark") }
+            HStack(spacing: 11) {
+                Image(systemName: value == nil ? "gearshape" : "cpu")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(checked ? palette.accent : .secondary)
+                    .frame(width: 32, height: 32)
+                    .background(checked ? palette.selection : palette.field, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    if value == nil { Text("Server Default").font(.subheadline.weight(.semibold)) }
+                    else { Text(name).font(.subheadline.weight(.semibold)) }
+                    if let subtitle {
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if checked {
+                    Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
+                }
             }
+            .padding(.horizontal, 8).padding(.vertical, 7)
+            .background(checked ? palette.selection : .clear, in: RoundedRectangle(cornerRadius: 13))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(value == nil ? Text("Server Default") : Text(name))
+        .accessibilityAddTraits(checked ? .isSelected : [])
+    }
+
+    private var effortPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Reasoning Effort").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    effortButton(nil)
+                    ForEach(levels, id: \.self) { effortButton($0) }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.canvas)
+        .overlay(alignment: .top) { Rectangle().fill(palette.hairline).frame(height: 1) }
+    }
+
+    private func effortButton(_ value: String?) -> some View {
+        let active = model.reasoningEffort == value
+        return Button {
+            model.chooseModel(model.preferredModel, effort: value)
+        } label: {
+            Text(value.map { LocalizedStringKey($0.capitalized) } ?? LocalizedStringKey("Default"))
+                .font(.caption.weight(active ? .semibold : .medium))
+                .padding(.horizontal, 13).frame(minHeight: 38)
+                .background(active ? palette.selection : palette.field, in: Capsule())
+                .overlay { Capsule().strokeBorder(active ? palette.accent.opacity(0.34) : palette.hairline, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func load(more: Bool = false) async {
         guard !loading else { return }
+        if !more { models = model.availableModels }
         loading = true
         defer { loading = false }
         do {
@@ -247,6 +347,14 @@ struct ModelsView: View {
             cursor = result["nextCursor"].string
             message = nil
         } catch { message = error.localizedDescription }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func presentationBackgroundForModels(_ color: Color) -> some View {
+        if #available(iOS 16.4, *) { presentationBackground(color) }
+        else { self }
     }
 }
 
@@ -336,12 +444,21 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Appearance") {
-                    Picker("Theme", selection: $theme) {
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                        Text("Pure Black").tag("black")
+                    Menu {
+                        themeChoice("System", value: "system")
+                        themeChoice("Light", value: "light")
+                        themeChoice("Dark", value: "dark")
+                        themeChoice("Pure Black", value: "black")
+                    } label: {
+                        HStack {
+                            Text("Theme")
+                            Spacer()
+                            Text(themeLabel).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2).foregroundStyle(.tertiary)
+                        }
                     }
+                    .accessibilityIdentifier("settings.theme")
                     Picker("Accent", selection: $accent) {
                         Text("Blue").tag("blue")
                         Text("Purple").tag("purple")
@@ -355,6 +472,24 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .doneToolbar()
         }
+    }
+    private var themeLabel: LocalizedStringKey {
+        switch theme {
+        case "dark": "Dark"
+        case "light": "Light"
+        case "black": "Pure Black"
+        default: "System"
+        }
+    }
+
+    private func themeChoice(_ title: LocalizedStringKey, value: String) -> some View {
+        Button {
+            theme = value
+        } label: {
+            if theme == value { Label(title, systemImage: "checkmark") }
+            else { Text(title) }
+        }
+        .accessibilityIdentifier("theme.\(value)")
     }
 }
 

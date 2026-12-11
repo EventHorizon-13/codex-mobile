@@ -5,6 +5,8 @@ struct MessageRow: View {
     let item: TranscriptItem
     var isStreaming = false
     @State private var wrapCode = true
+    @Environment(\.colorScheme) private var scheme
+    private var palette: ChatPalette { ChatPalette(scheme: scheme) }
 
     var body: some View {
         switch item.kind {
@@ -14,7 +16,7 @@ struct MessageRow: View {
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 .padding(.horizontal, 15).padding(.vertical, 11)
-                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 21))
+                .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 22))
                 .padding(.leading, 34)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityLabel("You: \(item.text)")
@@ -69,8 +71,12 @@ struct MessageRow: View {
         } label: {
             Label(title, systemImage: icon).font(.subheadline.weight(.medium))
         }
-        .padding(13)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.leading, 12)
+        .padding(.vertical, 5)
+        .foregroundStyle(.secondary)
+        .overlay(alignment: .leading) {
+            Capsule().fill(palette.hairline).frame(width: 2)
+        }
     }
 
     private func richText(_ message: String) -> some View {
@@ -110,7 +116,7 @@ struct MessageRow: View {
             }
             .padding(.horizontal, 10)
         }
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+        .background(palette.field, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func prose(_ text: String) -> some View {
@@ -127,16 +133,20 @@ struct MessageRow: View {
     private func code(_ text: String, language: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(language.isEmpty ? "Code" : language).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text(language.isEmpty ? "Code" : language)
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Menu {
-                    Button("Copy") { UIPasteboard.general.string = text }
-                    Button(wrapCode ? "Disable Line Wrapping" : "Wrap Lines") { wrapCode.toggle() }
-                } label: {
-                    Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                Button { wrapCode.toggle() } label: {
+                    Image(systemName: wrapCode ? "text.alignleft" : "arrow.left.and.right")
+                        .frame(width: 39, height: 42)
                 }
-                .accessibilityLabel("Code Actions")
+                .accessibilityLabel(wrapCode ? "Disable Line Wrapping" : "Wrap Lines")
+                Button { UIPasteboard.general.string = text } label: {
+                    Image(systemName: "doc.on.doc").frame(width: 39, height: 42)
+                }
+                .accessibilityLabel("Copy Code")
             }
+            Rectangle().fill(palette.hairline).frame(height: 1)
             if wrapCode {
                 Text(text).font(.callout.monospaced()).textSelection(.enabled)
             } else {
@@ -147,7 +157,8 @@ struct MessageRow: View {
         }
         .padding(.horizontal, 12).padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(palette.field, in: RoundedRectangle(cornerRadius: 15))
+        .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(palette.hairline, lineWidth: 1) }
     }
 }
 

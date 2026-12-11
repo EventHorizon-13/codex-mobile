@@ -57,6 +57,27 @@ final class WebConversationTests: XCTestCase {
         capture("04-expanded-composer")
         app.buttons["composer.send"].tap()
         XCTAssertTrue(app.staticTexts["Selected model: go:model-b"].waitForExistence(timeout: 10), app.debugDescription)
+
+        history.tap()
+        let settings = app.buttons["settings.menu"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        app.buttons["settings.open"].tap()
+        let theme = app.buttons["settings.theme"]
+        XCTAssertTrue(theme.waitForExistence(timeout: 5))
+        theme.tap()
+        app.buttons["theme.dark"].tap()
+        app.buttons["Done"].tap()
+
+        XCTAssertTrue(app.staticTexts["Selected model: go:model-b"].waitForExistence(timeout: 5))
+        capture("05-dark-conversation")
+        history.tap()
+        XCTAssertTrue(closeHistory.waitForExistence(timeout: 5))
+        capture("06-dark-history")
+        closeHistory.tap()
+        composer.tap()
+        composer.typeText("Review the changes")
+        capture("07-dark-expanded-composer")
     }
 
     @MainActor
