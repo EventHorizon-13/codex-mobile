@@ -91,9 +91,6 @@ struct ConversationView: View {
             (theme == "black" ? Color.black : palette.canvas).ignoresSafeArea()
         }
         .onChange(of: model.selected?.id) { _ in resetComposerControls() }
-        .onChange(of: composing) { focused in
-            if !focused { showsEffort = false }
-        }
         .onDisappear(perform: resetComposerControls)
         .sheet(item: $approval) { request in approvalSheet(request) }
         .task(id: photo) {
@@ -208,16 +205,17 @@ struct ConversationView: View {
 
     private var composer: some View {
         VStack(spacing: 6) {
-            if model.state == .ready, expandedComposer {
+            if model.state == .ready, expandedComposer || showsEffort {
                 modelSelector
             }
-            composerField
-                .opacity(showsEffort ? 0 : 1)
-                .allowsHitTesting(!showsEffort)
-                .accessibilityHidden(showsEffort)
-                .overlay {
-                    if showsEffort { effortTrack }
+            ZStack(alignment: .bottom) {
+                composerField
+                if showsEffort {
+                    Rectangle().fill(palette.canvas).accessibilityHidden(true)
+                    effortTrack
                 }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: expandedComposer)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsEffort)
@@ -234,7 +232,10 @@ struct ConversationView: View {
                 }
                 .accessibilityLabel("Return to Message")
             }
-            Button(action: openModels) {
+            Button {
+                showsEffort = false
+                openModels()
+            } label: {
                 HStack(spacing: 7) {
                     Text(model.modelButtonTitle).fontWeight(.semibold).lineLimit(1)
                     if let effort = model.displayedReasoningEffort {
@@ -368,6 +369,7 @@ struct ConversationView: View {
                         microphoneButton
                     }
                 }
+                .accessibilityHidden(showsEffort)
                 .padding(.horizontal, 4)
                 .padding(.bottom, expandedComposer ? 2 : 0)
             }
@@ -539,6 +541,8 @@ struct ConversationView: View {
     private var sendButton: some View {
         Button {
             composing = false
+            followTail = true
+            showsEffort = false
             Task { await model.send() }
         } label: {
             Image(systemName: "arrow.up").font(.system(size: 17, weight: .semibold))
