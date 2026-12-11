@@ -10,15 +10,15 @@
 | 04 模型供应商 | 使用服务端已配置模型，支持模型与推理强度选择 | Provider 配置管理、跨供应商切换、Responses/Chat Completions 转换与实测 |
 | 05 视觉规范 | SwiftUI 系统导航、玻璃输入框、系统/浅/深/纯黑、强调色预设、紧凑模式 | 自定义色值及主题导入导出，真机辅助功能与视觉验收 |
 | 06 布局 | 侧栏、对话、近期/归档历史、服务器、项目、模型和设置 | 独立文件浏览和 Git 状态、差异沿用 Web 网关，其他 Git 操作待补齐 |
-| 07 Agent | 发送、追加指令、中断、流式文本、命令及文件审批、折叠工具条目、基础 Markdown 与代码 | 高亮、表格、LaTeX、Mermaid、HTML、ANSI、完整审批类型和队列 |
+| 07 Agent | 发送、追加指令、中断、流式文本、命令及文件审批、折叠工具条目、Markdown 表格、基础多语言词法高亮、基础 ANSI SGR 日志、Unified/Split Diff | LaTeX、Mermaid、隔离 HTML 预览、完整审批类型和队列；高亮和 ANSI 的完整语言/颜色覆盖待完善 |
 | 08 会话 | CLI 会话列表、分页、标题查询、重命名、归档/恢复、分支、本机置顶与草稿、导出已加载消息 | 全文搜索、删除、从指定历史消息分支、跨设备同步、附件缓存 |
-| 09 文件及 Git | 通过 Web 网关浏览文件和查看 Git 状态、差异；会话显示文件变更 | 工作区全文搜索、Git 写操作和分栏 Diff |
+| 09 文件及 Git | 通过 Web 网关浏览文件和查看 Git 状态、差异；隐藏文件开关、PDF/图片预览、基础代码高亮和分栏 Diff | 工作区全文搜索、Git 写操作、文件引用与大文件分页；真机验证 |
 | 10 MCP 和 Skills | 查询 MCP 状态和工具列表、查询并引用 Skills | 安装/卸载、编辑配置、工具调用记录、快捷命令、配置管理 |
 | 11 安全 | 默认 WSS、系统 TLS 验证、Keychain、设备认证锁、手动审批，有限重连 | 多用户与管理员、远程设备撤销界面、证书指纹、服务端审计与权限隔离；待审批重连恢复需实测 |
 | 12 性能 | 有界帧和请求、合并流式刷新、惰性滚动、分页、图片降采样 | 资源预算、1000 条消息、ProMotion 和长期运行实测 |
 | 13 代码规范 | 独立 Xcode 工程、Swift Package 协议测试、中英文使用文档 | SwiftLint、Rust workspace、完整架构和跨端协议矩阵 |
 | 14 测试 | 协议测试实现、XCTest 原生入门界面测试、macOS CI 工作流 | 测试运行结果、覆盖率、真实协议链路、所有系统与真机/性能验收 |
-| 15 版本与发布 | 原生客户端版本 0.1.0，模拟器 CI 和手动构建未签名 IPA 工作流 | 实际 IPA、签名、发布、更新/回滚、Rust 制品。现有仓库仍按 MIT 分发 |
+| 15 版本与发布 | 原生客户端版本以 Xcode MARKETING_VERSION 为准，模拟器 CI 和手动构建未签名 IPA 工作流 | 实际 IPA、签名、发布、更新/回滚、Rust 制品。现有仓库仍按 MIT 分发 |
 | 16 图标 | Slate、Cobalt、Iris 三份可编辑向量草案 | 用户选择后制作 Icon Composer 工程、兼容 AppIcon 和系统外观验证 |
 
 ## 当前架构
@@ -41,3 +41,10 @@ flowchart LR
 - iOS 本轮源码最低部署目标为 16.0。OES 是 Linux ARM64，缺少 Swift、Xcode 和 iOS SDK。iOS 编译、模拟器 UI、真机与签名尚无本地结果。
 
 界面参考 Apple 的 Landmarks 示例中原生侧栏、层级留白和浮动控件的组织，并保留系统正文、辅助功能字号和对比度。对话正文采用普通背景，玻璃用于输入框和系统导航。 [Apple WWDC SwiftUI 设计示例](https://developer.apple.com/videos/play/wwdc2025/323/) · [Apple Liquid Glass](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views)
+
+
+## 渲染与文件浏览增量
+
+- 新增纯 Swift 词法高亮、基础 ANSI SGR 和 Split Diff 解析器及回归测试。未知语言和超过 128 KiB 的代码使用纯文本回退；完整源码复制保留。ANSI 预览限制为 128 KiB，原始日志可复制；不执行终端控制指令。
+- 文件浏览增加隐藏文件开关、PDFKit 预览和 ImageIO 2048 像素缩略图；未新增远程写权限。文件服务端授权仍由现有网关负责。
+- CI 将 Swift Package 测试加入 IPA 构建门禁；模拟器及真机仍需独立验证。此变更不代表全量需求已完成，不触发正式发布。

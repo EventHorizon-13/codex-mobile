@@ -1,5 +1,7 @@
 import CodexProtocol
 import SwiftUI
+import PDFKit
+import ImageIO
 
 struct WorkspaceToolsView: View {
     enum Mode: String, CaseIterable { case files, changes }
@@ -54,12 +56,13 @@ private struct DirectoryContents: View {
     @State private var error: String?
     @State private var loading = true
     @State private var query = ""
+    @AppStorage("workspace.showHiddenFiles") private var showHiddenFiles = false
 
     var body: some View {
         List {
             if loading { ProgressView() }
             if let error { Text(error).foregroundStyle(.secondary) }
-            ForEach(entries.filter { query.isEmpty || $0.id.localizedCaseInsensitiveContains(query) }) { entry in
+            ForEach(entries.filter { (showHiddenFiles || !$0.id.hasPrefix(".")) && (query.isEmpty || $0.id.localizedCaseInsensitiveContains(query)) }) { entry in
                 NavigationLink {
                     let next = directory.hasSuffix("/") ? directory + entry.id : directory + "/" + entry.id
                     if entry.directory {
@@ -74,6 +77,7 @@ private struct DirectoryContents: View {
             }
         }
         .searchable(text: $query, prompt: "Filter Files")
+        .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Toggle("Hidden Files", isOn: $showHiddenFiles) } }
         .task(id: directory) { await load() }
         .refreshable { await load() }
     }
@@ -104,10 +108,12 @@ private struct WorkspaceFilePreview: View {
             if let error {
                 Text(error).foregroundStyle(.secondary).padding()
             } else if let data {
-                if let image = UIImage(data: data) {
+                if name.lowercased().hasSuffix(".pdf"), let document = PDFDocument(data: data) {
+                    NativePDFPreview(document: document).frame(height: 600)
+                } else if let image = thumbnail(data) {
                     Image(uiImage: image).resizable().scaledToFit().padding()
                 } else if !data.contains(0), let text = String(data: data, encoding: .utf8) {
-                    Text(text).font(.callout.monospaced()).textSelection(.enabled)
+                    HighlightedSourceView(text: text, language: (name as NSString).pathExtension)
                         .frame(maxWidth: .infinity, alignment: .leading).padding()
                 } else {
                     Text("This file has no text or image preview.").foregroundStyle(.secondary).padding()
@@ -198,7 +204,7 @@ private struct GitDiffPreview: View {
                 else if let patch {
                     if truncated { Text("The server limited this diff.").foregroundStyle(.secondary) }
                     if patch.isEmpty { Text("No changes").foregroundStyle(.secondary) }
-                    else { UnifiedDiffView(patch: patch) }
+                    else { DiffPresentationView(patch: patch) }
                 } else { ProgressView() }
             }.padding()
         }
@@ -212,5 +218,32 @@ private struct GitDiffPreview: View {
                 truncated = response["truncated"].boolean == true
             } catch { self.error = error.localizedDescription }
         }
+    }
+}
+
+
+private func thumbnail(_ data: Data) -> UIImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2048,
+            kCGImageSourceShouldCacheImmediately: true
+          ] as CFDictionary) else { return nil }
+    return UIImage(cgImage: image)
+}
+
+private struct NativePDFPreview: UIViewRepresentable {
+    let document: PDFDocument
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.document = document
+        return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {
+        if view.document !== document { view.document = document }
     }
 }

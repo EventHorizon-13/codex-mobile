@@ -74,6 +74,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Test the protocol and presentation package
+        run: swift test --package-path ios
       - name: Build unsigned iOS device application
         run: |
           xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile -configuration Release \

@@ -96,3 +96,36 @@ extension ProtocolTests {
         ])
     }
 }
+
+
+extension ProtocolTests {
+    func testSourceHighlightPreservesUnicodeAndDoesNotColorKeywordsInsideStrings() {
+        let source = "let 名称 = \"return\" // comment\n42"
+        let tokens = SourcePresentation.tokens(source, language: "swift")
+        XCTAssertEqual(tokens.map(\.text).joined(), source)
+        XCTAssertTrue(tokens.contains(.init("let", .keyword)))
+        XCTAssertTrue(tokens.contains(.init("\"return\"", .string)))
+        XCTAssertTrue(tokens.contains(.init("// comment", .comment)))
+        XCTAssertTrue(tokens.contains(.init("42", .number)))
+        XCTAssertEqual(SourcePresentation.tokens(source, language: "unknown"), [.init(source, .plain)])
+    }
+
+    func testTerminalColorsResetAndStripControlStrings() {
+        let source = "plain\u{1B}[31;1mred\u{1B}[0mnormal\u{1B}]8;;https://example.test\u{07}link\u{1B}]8;;\u{07}"
+        let spans = TerminalPresentation.spans(source)
+        XCTAssertEqual(spans.map(\.text).joined(), "plainrednormallink")
+        XCTAssertEqual(spans[1], .init("red", foreground: 1, bold: true))
+        XCTAssertNil(spans[2].foreground)
+        XCTAssertFalse(spans[2].bold)
+    }
+
+    func testSplitDiffKeepsHeadersAndPairsChanges() {
+        let patch = "--- a/file\n+++ b/file\n@@ -1,2 +1,3 @@\n same\n-old\n+new\n+extra"
+        XCTAssertEqual(SplitDiff.rows(patch), [
+            .metadata("--- a/file"), .metadata("+++ b/file"), .metadata("@@ -1,2 +1,3 @@"),
+            .lines(old: "same", new: "same", changed: false),
+            .lines(old: "old", new: "new", changed: true),
+            .lines(old: nil, new: "extra", changed: true)
+        ])
+    }
+}
