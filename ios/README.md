@@ -1,0 +1,39 @@
+# Codex Mobile for iPhone and iPad
+
+[中文使用说明](../docs/native-ios/README.zh-CN.md) · [Requirements and verification](../docs/native-ios/requirements.md)
+
+This independent native SwiftUI client connects to a trusted Codex App Server endpoint using its WebSocket JSON-RPC protocol. The target is iOS and iPadOS 16. On iOS 26 the system navigation and the message composer use native Liquid Glass.
+
+## Build on macOS
+
+Use Xcode 26 or later. Open `CodexMobile.xcodeproj`, choose the **CodexMobile** scheme, and run it on an iPhone or iPad simulator. Set a development team for a signed device build. The GitHub workflow builds an unsigned device IPA when manually dispatched. A compatible development or sideloading signature is required to install that IPA.
+
+```sh
+swift test --package-path ios
+xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
+
+## Connect to a trusted host
+
+Use a Codex App Server instance that belongs to the intended OS user. The server runs with that user's capabilities. Configure TLS at an existing proxy and expose the endpoint only to trusted devices. The current Node service speaks Socket.IO and requires a separate endpoint or compatible gateway for this client.
+
+App Server 0.172.0 can listen behind a TLS reverse proxy with bearer authentication. If you already have a protected token file for this deployment, start the development instance on a free loopback port:
+
+```sh
+codex app-server --listen ws://127.0.0.1:4500 \
+  --ws-auth capability-token --ws-token-file /absolute/path/to/token
+```
+
+Configure the proxy to forward the WebSocket upgrade and the Authorization header to that listener. In the app, add the public-facing `wss://` URL and the corresponding bearer token. The token is saved to Keychain. Plain WebSocket addresses are accepted only for device loopback. WebSocket transport is experimental upstream. [OpenAI App Server documentation](https://learn.chatgpt.com/docs/app-server)
+
+The app reads the server's configured model list. Model provider credentials and settings remain on the server. Device removal in this app deletes its local credential. For server-side invalidation, revoke or rotate the credential at the issuing server.
+
+## Implementation
+
+- `App` contains SwiftUI screens, the workspace state machine, Keychain storage and the SQLite drafts and pins store.
+- `Protocol` contains the standalone JSON-RPC adapter and transcript reducer.
+- `Tests` contains executable Swift package tests. `UITests` tests the server setup flow on a simulator.
+- `Brand` contains three editable icon proposals awaiting a visual decision.
+
+The existing MIT-licensed repository contains the native sources on a development branch. Any later relicensing or full-project release is a separate decision.

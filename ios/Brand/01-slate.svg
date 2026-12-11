@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Slate terminal mark</title>
+  <defs>
+    <linearGradient id="surface" x2="1" y2="1">
+      <stop stop-color="#414751"/>
+      <stop offset="1" stop-color="#151922"/>
+    </linearGradient>
+  </defs>
+  <g id="background"><path fill="url(#surface)" d="M0 0h1024v1024H0z"/></g>
+  <g id="foreground" fill="none" stroke="#f0f3f8" stroke-linecap="round" stroke-linejoin="round" stroke-width="79">
+    <path d="m292 353 157 156-157 156"/>
+    <path d="M524 665h209"/>
+  </g>
+</svg>

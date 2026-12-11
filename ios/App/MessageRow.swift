@@ -1,0 +1,141 @@
+import CodexProtocol
+import SwiftUI
+
+struct MessageRow: View {
+    let item: TranscriptItem
+    @State private var wrapCode = true
+
+    var body: some View {
+        switch item.kind {
+        case "userMessage":
+            Text(item.text)
+                .textSelection(.enabled)
+                .padding(.horizontal, 15).padding(.vertical, 11)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 17))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel("You: \(item.text)")
+        case "agentMessage":
+            richText(item.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        case "plan":
+            disclosure("Plan", icon: "list.bullet.clipboard")
+        case "reasoning":
+            if !item.text.isEmpty { disclosure("Reasoning Summary", icon: "text.alignleft") }
+        case "commandExecution":
+            disclosure("Command", icon: "terminal")
+        case "fileChange":
+            disclosure("File Changes", icon: "doc.badge.ellipsis")
+        case "mcpToolCall":
+            disclosure("MCP Tool", icon: "puzzlepiece.extension")
+        default:
+            if !item.text.isEmpty { disclosure(item.kind, icon: "ellipsis.circle") }
+        }
+    }
+
+    private func disclosure(_ title: String, icon: String) -> some View {
+        DisclosureGroup {
+            if !item.text.isEmpty { Text(item.text).font(.callout).textSelection(.enabled) }
+            if !item.details.isEmpty {
+                if item.kind == "fileChange" {
+                    UnifiedDiffView(patch: item.details).padding(.top, 6)
+                } else {
+                    Text(item.details).font(.footnote.monospaced()).textSelection(.enabled)
+                        .padding(.top, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        } label: {
+            Label(title, systemImage: icon).font(.subheadline.weight(.medium))
+        }
+        .padding(13)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func richText(_ message: String) -> some View {
+        let blocks = message.components(separatedBy: "```")
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(blocks.indices, id: \.self) { index in
+                let text = blocks[index]
+                if index.isMultiple(of: 2) {
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { prose(text) }
+                } else if let line = text.firstIndex(of: "\n") {
+                    code(String(text[text.index(after: line)...]), language: String(text[..<line]))
+                } else if !text.isEmpty {
+                    code(text, language: "")
+                }
+            }
+        }
+    }
+
+    private func prose(_ text: String) -> some View {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let styled = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        return Text(styled)
+            .textSelection(.enabled)
+            .environment(\.openURL, OpenURLAction { url in
+                ["https", "http", "mailto"].contains(url.scheme ?? "") ? .systemAction : .discarded
+            })
+    }
+
+    private func code(_ text: String, language: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(language.isEmpty ? "Code" : language).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Spacer()
+                Menu {
+                    Button("Copy") { UIPasteboard.general.string = text }
+                    Button(wrapCode ? "Disable Line Wrapping" : "Wrap Lines") { wrapCode.toggle() }
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Code Actions")
+            }
+            if wrapCode {
+                Text(text).font(.callout.monospaced()).textSelection(.enabled)
+            } else {
+                ScrollView(.horizontal) {
+                    Text(text).font(.callout.monospaced()).textSelection(.enabled)
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+
+struct UnifiedDiffView: View {
+    let patch: String
+    @State private var limit = 100
+
+    var body: some View {
+        let lines = patch.split(separator: "\n", omittingEmptySubsequences: false)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lines.prefix(limit).enumerated()), id: \.offset) { line in
+                Text(String(line.element))
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(background(for: line.element))
+            }
+            if lines.count > limit {
+                Button("Show More Changes") { limit += 100 }
+                    .padding(8)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Unified Diff")
+    }
+
+    private func background(for line: Substring) -> Color {
+        if line.hasPrefix("+++") || line.hasPrefix("---") || line.hasPrefix("@@") {
+            return Color(uiColor: .tertiarySystemFill)
+        }
+        if line.hasPrefix("+") { return .green.opacity(0.16) }
+        if line.hasPrefix("-") { return .red.opacity(0.16) }
+        return .clear
+    }
+}

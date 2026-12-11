@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Cobalt terminal mark</title>
+  <defs>
+    <linearGradient id="surface" x2="1" y2="1">
+      <stop stop-color="#4286ef"/>
+      <stop offset="1" stop-color="#253c82"/>
+    </linearGradient>
+  </defs>
+  <g id="background"><path fill="url(#surface)" d="M0 0h1024v1024H0z"/></g>
+  <g id="foreground" fill="#f5fbff">
+    <path d="M290 326 499 512 290 698l-54-62 137-124-137-124z"/>
+    <rect x="526" y="617" width="240" height="81" rx="22"/>
+  </g>
+</svg>

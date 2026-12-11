@@ -1,0 +1,64 @@
+name: Native iOS
+
+on:
+  push:
+    branches: [feature/native-ios]
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/native-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          swift --version
+      - name: Test the App Server protocol adapter
+        run: swift test --package-path ios
+      - name: Build the native app for the simulator
+        run: |
+          xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Run native onboarding UI test
+        run: |
+          device_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          phones = [phone for runtime in sorted(devices, reverse=True)
+                    for phone in devices[runtime] if phone["name"].startswith("iPhone")]
+          print(phones[0]["udid"])
+          ')
+          xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
+            -destination "id=$device_id" -derivedDataPath ios/DerivedData \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
+
+  unsigned-ipa:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned iOS device application
+        run: |
+          xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO build
+          mkdir -p ios/DerivedData/Payload
+          cp -R ios/DerivedData/Build/Products/Release-iphoneos/CodexMobile.app ios/DerivedData/Payload/
+          (cd ios/DerivedData && zip -qry CodexMobile-unsigned.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CodexMobile-unsigned
+          path: ios/DerivedData/CodexMobile-unsigned.ipa
+          if-no-files-found: error
