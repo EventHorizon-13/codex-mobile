@@ -124,6 +124,7 @@ struct ConversationView: View {
                                 .frame(minHeight: 44)
                         }
                         .disabled(model.loadingThread)
+                        .accessibilityIdentifier("history.load-earlier")
                         .id(cursor)
                     }
                     ForEach(model.items) { item in MessageRow(item: item) }

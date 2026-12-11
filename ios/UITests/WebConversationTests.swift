@@ -26,6 +26,11 @@ final class WebConversationTests: XCTestCase {
         XCTAssertTrue(thread.waitForExistence(timeout: 10))
         thread.tap()
         XCTAssertTrue(app.staticTexts["Final paragraph from the previous reply."].waitForExistence(timeout: 10))
+        let earlier = app.buttons["history.load-earlier"]
+        XCTAssertTrue(earlier.exists)
+        if !earlier.isHittable { app.scrollViews.firstMatch.swipeDown() }
+        earlier.tap()
+        XCTAssertTrue(app.staticTexts["Earlier message from Web."].waitForExistence(timeout: 10))
 
         let models = app.buttons["composer.models"]
         XCTAssertTrue(models.waitForExistence(timeout: 5))
