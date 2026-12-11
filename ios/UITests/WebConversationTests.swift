@@ -45,6 +45,7 @@ final class WebConversationTests: XCTestCase {
 
         let composer = app.descendants(matching: .any)["composer.message"].firstMatch
         composer.tap()
+        app.buttons["composer.effort"].tap()
         let models = app.buttons["composer.models"]
         XCTAssertTrue(models.waitForExistence(timeout: 5))
         models.tap()
@@ -98,7 +99,7 @@ final class WebConversationTests: XCTestCase {
         capture("08-dark-reasoning-control")
         app.buttons["Return to Message"].tap()
         app.buttons["Context Usage"].tap()
-        XCTAssertTrue(app.staticTexts["15%"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["85%"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         composer.tap()
         app.buttons["Execution Permissions"].tap()

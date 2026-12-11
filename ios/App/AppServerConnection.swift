@@ -52,7 +52,7 @@ final class AppServerConnection {
         }
         let info = try await call("initialize", [
             "clientInfo": .object(["name": .string("codex_mobile_ios"), "title": .string("Codex Mobile"),
-                                  "version": .string("0.5.2")])
+                                  "version": .string(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown")])
         ])
         try await send(RPCMessage(method: "initialized", params: [:]), on: socket)
         return info

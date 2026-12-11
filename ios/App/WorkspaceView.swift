@@ -100,7 +100,8 @@ struct WorkspaceView: View {
 
     private var conversation: some View {
         ConversationView(model: model, openServers: { destination = .servers },
-                         openModels: { destination = .models })
+                         openModels: { destination = .models },
+                         readAloud: toggleReadAloud)
             .chatBar(edge: .top) { conversationHeader }
             .toolbar(.hidden, for: .navigationBar)
     }
@@ -125,7 +126,7 @@ struct WorkspaceView: View {
         HStack(spacing: 12) {
             if horizontal != .regular {
                 Button { setSidebar(true) } label: {
-                    Image(systemName: "sidebar.left").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
+                    Image(systemName: "chevron.backward").font(.system(size: 21, weight: .medium)).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Conversations")
                 .accessibilityIdentifier("chat.history")
@@ -140,52 +141,52 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Conversations")
                 .buttonStyle(.plain)
             }
-            Menu {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.selected?.title ?? "Codex Mobile")
+                    .font(.headline.weight(.semibold))
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                 if let context = conversationContext {
-                    Text(context)
+                    Text(context).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Button { destination = .models } label: { Label("Choose Model", systemImage: "slider.horizontal.3") }
-                Button { destination = .projects } label: { Label("Projects", systemImage: "folder") }
-                if model.webWorkspaceForTools != nil, model.usesWebGateway {
-                    Button { destination = .workspace } label: { Label("Files & Changes", systemImage: "folder.badge.gearshape") }
-                }
-                Button { destination = .servers } label: { Label("Servers", systemImage: "server.rack") }
-                if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
-                    Button { toggleReadAloud(response.text) } label: {
-                        Label("Read Latest Response Aloud", systemImage: "waveform")
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    if let title = model.selected?.title {
-                        Text(title)
-                    } else {
-                        Text("Codex Mobile")
-                    }
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .font(.headline)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chat.conversation-menu")
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .layoutPriority(1)
 
-            Button { model.newConversation() } label: {
-                Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .medium))
-                    .frame(width: 44, height: 44)
+            HStack(spacing: 2) {
+                Button { model.newConversation() } label: {
+                    Image(systemName: "square.and.pencil").font(.system(size: 22, weight: .medium))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("New Conversation")
+                Menu {
+                    Button { destination = .models } label: { Label("Choose Model", systemImage: "cpu") }
+                    Button { destination = .projects } label: { Label("Projects", systemImage: "folder") }
+                    if model.webWorkspaceForTools != nil, model.usesWebGateway {
+                        Button { destination = .workspace } label: { Label("Files & Changes", systemImage: "folder.badge.gearshape") }
+                    }
+                    Button { destination = .servers } label: { Label("Servers", systemImage: "server.rack") }
+                    Button { destination = .settings } label: { Label("Settings", systemImage: "gearshape") }
+                    if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
+                        Button { toggleReadAloud(response.text) } label: {
+                            Label("Read Latest Response Aloud", systemImage: "waveform")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 21, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Conversation Menu")
+                .accessibilityIdentifier("chat.conversation-menu")
             }
-            .accessibilityLabel("New Conversation")
             .buttonStyle(.plain)
-            .modifier(ChatControlSurface(shape: Circle()))
+            .modifier(ChatControlSurface(shape: Capsule()))
         }
     }
 
     private var conversationContext: String? {
         let project = model.selected?.directory ?? model.workspacePath
-        let pieces = [model.server?.name, project.isEmpty ? nil : (project as NSString).lastPathComponent]
+        let pieces = [project.isEmpty ? nil : (project as NSString).lastPathComponent, model.server?.name]
             .compactMap { $0 }.filter { !$0.isEmpty }
         return pieces.isEmpty ? nil : pieces.joined(separator: " · ")
     }
@@ -438,7 +439,7 @@ struct WorkspaceView: View {
         case .workspace:
             if let root = model.webWorkspaceForTools { WorkspaceToolsView(model: model, root: root) }
         case .extensions: ExtensionsView(model: model)
-        case .settings: SettingsView()
+        case .settings: SettingsView(model: model)
         }
     }
 

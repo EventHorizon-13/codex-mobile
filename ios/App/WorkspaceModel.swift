@@ -43,6 +43,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var nextTurnCursor: String?
     @Published private(set) var notification: String?
     @Published private(set) var contextFraction: Double?
+    @Published private(set) var contextUsedTokens: Int64?
+    @Published private(set) var contextWindowTokens: Int64?
     @Published private(set) var pinned: Set<String> = []
     @Published private(set) var availableModels: [JSONValue] = []
     @Published private(set) var gatewayWorkspaces: [String] = []
@@ -238,6 +240,8 @@ final class WorkspaceModel: ObservableObject {
     private func updateContextUsage(_ tokenUsage: JSONValue) {
         guard let used = tokenUsage["last"]["totalTokens"].integer,
               let window = tokenUsage["modelContextWindow"].integer, used >= 0, window > 0 else { return }
+        contextUsedTokens = used
+        contextWindowTokens = window
         contextFraction = min(Double(used) / Double(window), 1)
     }
 
@@ -253,9 +257,26 @@ final class WorkspaceModel: ObservableObject {
             var params: [String: JSONValue] = ["limit": .number(100)]
             let cwd = selected?.directory ?? workspacePath
             if !cwd.isEmpty { params["cwd"] = .string(cwd) }
+            let requested = epoch
+            if !usesWebGateway { params.removeValue(forKey: "cwd") }
             let response = try await rpc("model/list", params)
+            guard requested == epoch else { return }
             availableModels = response["data"].array
         } catch { report(error) }
+    }
+
+    func mergeModelCatalog(_ entries: [JSONValue], serverID: UUID?) {
+        guard server?.id == serverID, serverID != nil else { return }
+        var catalog = availableModels
+        for entry in entries {
+            guard let id = entry["model"].string, !id.isEmpty else { continue }
+            if let index = catalog.firstIndex(where: { $0["model"].string == id }) {
+                catalog[index] = entry
+            } else {
+                catalog.append(entry)
+            }
+        }
+        availableModels = catalog
     }
 
     func togglePin(_ thread: ThreadSummary) {
@@ -617,6 +638,8 @@ final class WorkspaceModel: ObservableObject {
 
     private func replaceTranscript() {
         contextFraction = nil
+        contextUsedTokens = nil
+        contextWindowTokens = nil
         refreshTask?.cancel()
         refreshTask = nil
         webInstance = nil

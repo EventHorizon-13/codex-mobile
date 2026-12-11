@@ -2653,11 +2653,19 @@ io.on('connection', socket => {
   on(socket, 'models:read', async (payload = {}, ack) => {
     try {
       const ai = ensureControlAgent(payload?.cwd, socket);
-      const [models, capabilities] = await Promise.all([
-        ai.listModels({ includeHidden: payload?.includeHidden === true }),
+      const limit = Number.isInteger(payload?.limit) ? Math.max(1, Math.min(100, payload.limit)) : 100;
+      const cursor = typeof payload?.cursor === 'string' && payload.cursor.length <= 4096 ? payload.cursor : undefined;
+      const [catalog, provider] = await Promise.allSettled([
+        ai.listModels({ includeHidden: payload?.includeHidden === true, limit, cursor }),
         ai.readModelProviderCapabilities(),
       ]);
-      ackOk(ack, { models: models?.data || [], nextCursor: models?.nextCursor ?? null, capabilities });
+      if (catalog.status === 'rejected') throw catalog.reason;
+      const models = catalog.value;
+      ackOk(ack, {
+        models: models?.data || [],
+        nextCursor: models?.nextCursor ?? null,
+        capabilities: provider.status === 'fulfilled' ? provider.value : null,
+      });
     } catch (err) {
       ackError(ack, err);
     }

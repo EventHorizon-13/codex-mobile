@@ -36,6 +36,7 @@ struct ConversationView: View {
     @ObservedObject var model: WorkspaceModel
     let openServers: () -> Void
     let openModels: () -> Void
+    let readAloud: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Environment(\.chatBackground) private var chatBackground
@@ -80,7 +81,7 @@ struct ConversationView: View {
                             }
                         }
                         .frame(maxWidth: 780)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 12)
                         .padding(.bottom, 7)
                     }
             }
@@ -205,7 +206,7 @@ struct ConversationView: View {
     private var composer: some View {
         ChatGlassGroup(spacing: 5) {
             VStack(spacing: 7) {
-                if model.state == .ready, expandedComposer || showsEffort {
+                if model.state == .ready, showsEffort {
                     modelSelector
                 }
                 ZStack(alignment: .bottom) {
@@ -216,7 +217,6 @@ struct ConversationView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: expandedComposer)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsEffort)
     }
 
@@ -340,53 +340,65 @@ struct ConversationView: View {
                 }
                 .padding(.leading, 14)
             }
-            ZStack(alignment: .bottom) {
-                TextField(model.running ? LocalizedStringKey("Guide the active turn") : LocalizedStringKey("Send a message"),
-                          text: $model.draft, axis: .vertical)
-                    .font(.body)
-                    .lineLimit(1...7)
-                    .multilineTextAlignment(expandedComposer || hasDraft ? .leading : .center)
-                    .focused($composing)
-                    .padding(.leading, expandedComposer ? 15 : 49)
-                    .padding(.trailing, expandedComposer ? 15 : trailingComposerInset)
-                    .padding(.top, expandedComposer ? 13 : 9)
-                    .padding(.bottom, expandedComposer ? 56 : 9)
-                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                    .accessibilityIdentifier("composer.message")
-                HStack(spacing: 2) {
-                    composerActions
-                    if expandedComposer { permissionsButton }
-                    Spacer(minLength: 4)
-                    if expandedComposer {
-                        usageButton
-                        effortButton
-                    }
-                    if model.running { stopButton }
-                    if hasDraft && !dictation.listening {
-                        sendButton
-                    } else if !model.running || dictation.listening {
-                        microphoneButton
-                    }
+            TextField(model.running ? String(localized: "Guide the active turn") : composerPlaceholder,
+                      text: $model.draft, axis: .vertical)
+                .font(.body)
+                .lineLimit(1...7)
+                .focused($composing)
+                .padding(.horizontal, 13)
+                .padding(.top, 13)
+                .padding(.bottom, 7)
+                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                .accessibilityIdentifier("composer.message")
+            HStack(spacing: 1) {
+                composerActions
+                permissionsButton
+                Spacer(minLength: 0)
+                usageButton
+                effortButton
+                if !model.running || dictation.listening { microphoneButton }
+                if model.running { stopButton }
+                if hasDraft && !dictation.listening {
+                    sendButton
+                } else if !model.running && !dictation.listening {
+                    readAloudButton
                 }
-                .accessibilityHidden(showsEffort)
-                .padding(.horizontal, 4)
-                .padding(.bottom, expandedComposer ? 2 : 0)
             }
-            .padding(.horizontal, 2)
+            .accessibilityHidden(showsEffort)
+            .padding(.horizontal, 3)
+            .padding(.bottom, 3)
         }
         .buttonStyle(.plain)
         .padding(3)
-        .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28)))
+        .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: 26)))
     }
 
-    private var expandedComposer: Bool { composing || model.draft.contains("\n") }
+    private var composerPlaceholder: String {
+        if let name = model.server?.name {
+            return String(format: String(localized: "Work on %@"), name)
+        }
+        return String(localized: "Send a message")
+    }
+
+    private var readAloudButton: some View {
+        let response = model.items.last { $0.kind == "agentMessage" && !$0.text.isEmpty }
+        return Button {
+            if let response { readAloud(response.text) }
+        } label: {
+            Image(systemName: "waveform").font(.system(size: 18, weight: .semibold))
+                .frame(width: 34, height: 34)
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .background(response == nil ? Color.secondary.opacity(0.45) : Color.primary, in: Circle())
+                .frame(width: 43, height: 44)
+        }
+        .accessibilityLabel("Read Latest Response Aloud")
+        .disabled(response == nil)
+    }
 
     private var hasDraft: Bool {
         !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
             model.attachment != nil || model.skillMention != nil
     }
-
-    private var trailingComposerInset: CGFloat { model.running && hasDraft ? 90 : 49 }
 
     private var composerActions: some View {
         Menu {
@@ -414,9 +426,9 @@ struct ConversationView: View {
         Button {
             showsPermissions = true
         } label: {
-            Image(systemName: "shield")
+            Image(systemName: "checkmark.shield")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(scheme == .dark ? Color.yellow : Color.orange)
+                .foregroundStyle(.primary)
                 .frame(width: 42, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Execution Permissions")
@@ -431,32 +443,40 @@ struct ConversationView: View {
             showsUsage = true
         } label: {
             ZStack {
-                Circle().stroke(Color.secondary.opacity(0.65), lineWidth: 1.8)
+                Circle().stroke(Color.secondary.opacity(0.28), lineWidth: 2.3)
                 if let usage = model.contextFraction {
                     Circle().trim(from: 0, to: usage)
-                        .stroke(palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
             }
-            .frame(width: 20, height: 20)
+            .frame(width: 23, height: 23)
             .frame(width: 41, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Context Usage")
         .popover(isPresented: $showsUsage) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Context Usage").font(.headline)
-                if let usage = model.contextFraction {
-                    Text(usage, format: .percent.precision(.fractionLength(0)))
-                    ProgressView(value: usage)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Context Window").font(.headline)
+                if let usage = model.contextFraction,
+                   let used = model.contextUsedTokens, let window = model.contextWindowTokens {
+                    HStack(spacing: 5) {
+                        Text("Remaining")
+                        Text(1 - usage, format: .percent.precision(.fractionLength(0)))
+                        Text("(\(used.formatted()) / \(window.formatted()))")
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("The server hasn't reported context usage for this conversation.")
-                        .foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Button("Done") { showsUsage = false }
-                    .frame(minHeight: 44)
+                    .font(.caption.weight(.medium))
+                    .frame(minHeight: 30)
             }
-            .padding(24)
-            .presentationDetents([.medium])
+            .padding(16)
+            .frame(maxWidth: 300)
+            .modifier(CompactContextPopover())
         }
     }
 
@@ -665,6 +685,17 @@ private struct ExecutionPermissionsView: View {
                 approval = permissions.approval
             }
             loaded = true
+        }
+    }
+}
+
+
+private struct CompactContextPopover: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content.presentationCompactAdaptation(.popover)
+        } else {
+            content.presentationDetents([.medium])
         }
     }
 }

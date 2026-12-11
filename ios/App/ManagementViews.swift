@@ -190,6 +190,7 @@ struct ModelsView: View {
     @State private var message: String?
     @State private var loading = false
     @State private var query = ""
+    @State private var includeHidden = false
 
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
     private var selected: JSONValue? {
@@ -203,26 +204,33 @@ struct ModelsView: View {
             guard let id = entry["model"].string else { return nil }
             let title = entry["displayName"].string ?? id
             return query.isEmpty || id.localizedCaseInsensitiveContains(query) ||
-                title.localizedCaseInsensitiveContains(query) ? id : nil
+                title.localizedCaseInsensitiveContains(query) || (providerLabel(entry) ?? "").localizedCaseInsensitiveContains(query) ? id : nil
         }.uniqued()
     }
 
     var body: some View {
         VStack(spacing: 0) {
             sheetHeader
-            if models.count > 7 { search }
+            search
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if let message {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                     }
-                    if query.isEmpty { modelButton("Server Default", value: nil, subtitle: nil) }
+                    if query.isEmpty {
+                        modelButton("Server Default", value: nil, subtitle: nil)
+                        Toggle("Include hidden models", isOn: $includeHidden)
+                            .font(.subheadline)
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                            .disabled(loading)
+                            .onChange(of: includeHidden) { _ in Task { await load() } }
+                    }
                     ForEach(modelIDs, id: \.self) { id in
                         let row = models.first { $0["model"].string == id }
                         let name = row?["displayName"].string ?? id
                         let parts = name.components(separatedBy: " · ")
-                        modelButton(parts.last ?? name, value: id, subtitle: parts.count > 1 ? parts.first : nil)
+                        modelButton(parts.last ?? name, value: id, subtitle: row.flatMap(providerLabel) ?? (parts.count > 1 ? parts.first : nil))
                     }
                     if cursor != nil {
                         Button("More Models") { Task { await load(more: true) } }
@@ -230,6 +238,16 @@ struct ModelsView: View {
                     }
                     if loading {
                         ProgressView().frame(maxWidth: .infinity).padding()
+                    } else {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("\(models.count) models returned").font(.caption.weight(.medium))
+                            Text("The catalog belongs to the connected server. Missing OpenAI models may require a different configured provider or server. Hidden models may not be usable.")
+                                .font(.caption)
+                            if let server = model.server { Text(server.name).font(.caption) }
+                        }
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
                     }
                 }
                 .padding(.horizontal, 17)
@@ -242,6 +260,20 @@ struct ModelsView: View {
         .background(palette.canvas.ignoresSafeArea())
         .task { await load() }
         .presentationBackgroundForModels(palette.canvas)
+    }
+
+    private func providerLabel(_ entry: JSONValue) -> String? {
+        if let provider = entry["provider"].string ?? entry["modelProvider"].string, !provider.isEmpty {
+            return provider
+        }
+        if let name = entry["displayName"].string {
+            let parts = name.components(separatedBy: " · ")
+            if parts.count > 1 { return parts.first }
+        }
+        if let id = entry["model"].string, let colon = id.firstIndex(of: ":"), colon != id.startIndex {
+            return String(id[..<colon])
+        }
+        return nil
     }
 
     private var sheetHeader: some View {
@@ -335,18 +367,24 @@ struct ModelsView: View {
 
     private func load(more: Bool = false) async {
         guard !loading else { return }
-        if !more { models = model.availableModels }
+        if !more { models = includeHidden ? model.availableModels : model.availableModels.filter { $0["hidden"].boolean != true }; cursor = nil }
+        let serverID = model.server?.id
         loading = true
         defer { loading = false }
         do {
-            var params: [String: JSONValue] = ["limit": .number(50)]
+            var params: [String: JSONValue] = ["limit": .number(50), "includeHidden": .bool(includeHidden)]
             let cwd = model.selected?.directory ?? model.workspacePath
-            if !cwd.isEmpty { params["cwd"] = .string(cwd) }
+            if model.usesWebGateway && !cwd.isEmpty { params["cwd"] = .string(cwd) }
             if more, let cursor { params["cursor"] = .string(cursor) }
             let result = try await model.rpc("model/list", params)
-            models = (more ? models : []) + result["data"].array
-            cursor = result["nextCursor"].string
-            message = nil
+            guard model.server?.id == serverID, !Task.isCancelled else { return }
+            let entries = result["data"].array
+            let previousCursor = cursor
+            models = (more ? models : []) + entries
+            model.mergeModelCatalog(entries, serverID: serverID)
+            let next = result["nextCursor"].string
+            cursor = next == previousCursor ? nil : next
+            message = more && next != nil && next == previousCursor ? "The server did not advance the model catalog. Update the gateway to enable pagination." : nil
         } catch { message = error.localizedDescription }
     }
 }
@@ -436,6 +474,7 @@ struct ExtensionsView: View {
 }
 
 struct SettingsView: View {
+    @ObservedObject var model: WorkspaceModel
     @Environment(\.colorScheme) private var scheme
     @AppStorage("theme") private var theme = "system"
     @AppStorage("accent") private var accent = "blue"
@@ -486,7 +525,9 @@ struct SettingsView: View {
                     Button("Reset Appearance") { applyTheme(ChatTheme()) }
                 }
                 Section("Privacy") { Toggle("Require Device Authentication", isOn: $appLock) }
-                Section("About") { Text("Codex Mobile is an independent Codex client.") }
+                Section {
+                    NavigationLink { AboutView(model: model) } label: { Label("About", systemImage: "info.circle") }
+                }
             }
             .navigationTitle("Settings")
             .doneToolbar()
@@ -556,5 +597,48 @@ private extension Array where Element: Hashable {
     func uniqued() -> [Element] {
         var seen: Set<Element> = []
         return filter { seen.insert($0).inserted }
+    }
+}
+
+
+private struct AboutView: View {
+    @ObservedObject var model: WorkspaceModel
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+    }
+    private var build: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: 10) {
+                    Image(systemName: "terminal.fill")
+                        .font(.system(size: 32, weight: .semibold))
+                        .frame(width: 68, height: 68)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    Text("Codex Mobile").font(.title2.weight(.semibold))
+                    Text("Your Codex. Anywhere.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 18)
+            }
+            Section("Application") {
+                LabeledContent("Version", value: version)
+                LabeledContent("Build", value: build)
+                LabeledContent("Minimum iOS", value: "16.0")
+            }
+            Section("Connection") {
+                LabeledContent("Servers", value: model.server?.name ?? "—")
+                LabeledContent("Connection Type", value: model.server == nil ? "—" : model.usesWebGateway ? "Web Gateway" : "App Server")
+                LabeledContent("Catalog Models", value: String(model.availableModels.count))
+            }
+            Section {
+                Link("GitHub Repository", destination: URL(string: "https://github.com/EventHorizon-13/codex-mobile")!)
+                Text("Codex Mobile is an independent Codex client.").foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

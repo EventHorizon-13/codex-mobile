@@ -80,3 +80,17 @@
 "Export Theme" = "导出主题";
 "Reset Appearance" = "恢复默认外观";
 "Theme Error" = "主题操作失败";
+
+"Work on %@" = "在 %@ 上工作";
+"Context Window" = "上下文窗口";
+"Remaining" = "剩余";
+"Include hidden models" = "显示隐藏模型";
+"About" = "关于";
+"Application" = "应用";
+"Version" = "版本号";
+"Build" = "构建号";
+"Minimum iOS" = "最低 iOS 版本";
+"Connection Type" = "连接方式";
+"Catalog Models" = "模型数量";
+"GitHub Repository" = "GitHub 仓库";
+"The catalog belongs to the connected server. Missing OpenAI models may require a different configured provider or server. Hidden models may not be usable." = "模型列表由当前服务器提供。缺少 OpenAI 模型时，可能需要切换已配置的供应商或服务器。隐藏模型不一定可用。";
