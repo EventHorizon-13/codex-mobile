@@ -8,15 +8,17 @@ struct ThreadSummary: Identifiable, Equatable {
     let directory: String
     let model: String?
     let activity: String?
+    let readOnly: Bool
 
     init?(_ value: JSONValue) {
         guard let id = value["id"].string else { return nil }
         self.id = id
-        title = [value["name"].string, value["preview"].string].compactMap { $0 }
+        title = [value["name"].string, value["title"].string, value["preview"].string].compactMap { $0 }
             .first { !$0.isEmpty } ?? "New Conversation"
         directory = value["cwd"].string ?? ""
         model = value["model"].string
         activity = value["status"]["type"].string
+        readOnly = value["readOnly"].boolean == true
     }
 }
 
@@ -41,6 +43,9 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var nextTurnCursor: String?
     @Published private(set) var notification: String?
     @Published private(set) var pinned: Set<String> = []
+    @Published private(set) var availableModels: [JSONValue] = []
+    @Published private(set) var gatewayWorkspaces: [String] = []
+    @Published private(set) var pairedGateway = false
     @Published var draft = "" {
         didSet { if !restoringDraft { scheduleDraftSave() } }
     }
@@ -51,6 +56,13 @@ final class WorkspaceModel: ObservableObject {
     @Published var skillMention: JSONValue?
 
     private let connection = AppServerConnection()
+    private let web = WebGatewayConnection()
+    private var webInstance: String?
+    private var webMessageItem: String?
+    private var webApprovalTargets: [JSONValue: [String: JSONValue]] = [:]
+    private var webRootHistory = false
+    private var modelOverrides: [String: (model: String?, effort: String?)] = [:]
+    var usesWebGateway: Bool { server?.isWebGateway == true }
     private let localStore = LocalWorkspaceStore()
     private var draftTask: Task<Void, Never>?
     private var restoringDraft = false
@@ -75,11 +87,16 @@ final class WorkspaceModel: ObservableObject {
     init() {
         connection.onMessage = { [weak self] in self?.process($0) }
         connection.onDisconnect = { [weak self] in self?.lostConnection($0) }
+        web.onEvent = { [weak self] in self?.processWeb($0) }
+        web.onDisconnect = { [weak self] in self?.lostConnection($0) }
+        web.onPairing = { [weak self] in
+            self?.notification = "Approve this device in Codex-Mobile-Web."
+        }
     }
 
     func saveServer(name: String, address: String, token: String, editing: ServerProfile?) throws -> ServerProfile {
-        guard let url = ServerEndpoint.url(address) else {
-            throw RPCError(code: -1, message: "Enter a WSS address without credentials, a query, or a fragment.")
+        guard let url = validatedAddress(address) else {
+            throw RPCError(code: -1, message: "Enter the HTTPS URL of Codex-Mobile-Web or a WSS App Server address.")
         }
         let secret = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard secret.utf8.count <= 8192, secret.unicodeScalars.allSatisfy({ (33...126).contains($0.value) }) else {
@@ -93,6 +110,7 @@ final class WorkspaceModel: ObservableObject {
                                     name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                     ? (url.host ?? "Server") : name,
                                     address: url.absoluteString)
+        if !isSameAddress { try ServerProfiles.deleteToken(for: profile.id, slot: "web-device") }
         if !secret.isEmpty { try ServerProfiles.setToken(secret, for: profile.id) }
         servers.removeAll { $0.id == profile.id }
         servers.append(profile)
@@ -105,6 +123,7 @@ final class WorkspaceModel: ObservableObject {
         if server?.id == profile.id { switchServer(nil) }
         try localStore.remove(server: profile.id)
         try ServerProfiles.deleteToken(for: profile.id)
+        try ServerProfiles.deleteToken(for: profile.id, slot: "web-device")
         servers.removeAll { $0.id == profile.id }
         ServerProfiles.save(servers)
     }
@@ -115,6 +134,12 @@ final class WorkspaceModel: ObservableObject {
         reconnectTask?.cancel()
         reconnectTask = nil
         connection.close()
+        web.close()
+        pairedGateway = false
+        availableModels = []
+        gatewayWorkspaces = []
+        webRootHistory = false
+        modelOverrides = [:]
         selection = UUID()
         selected = nil
         resumedThread = nil
@@ -155,7 +180,34 @@ final class WorkspaceModel: ObservableObject {
         selected = nil
         resumedThread = nil
         replaceTranscript()
+        recallModel()
         loadDraft()
+    }
+
+    var modelButtonTitle: String {
+        if let preferredModel {
+            let row = availableModels.first { $0["model"].string == preferredModel }
+            return row?["displayName"].string ?? preferredModel
+        }
+        if let current = selected?.model, !current.isEmpty { return current }
+        return availableModels.first { $0["isDefault"].boolean == true }?["displayName"].string ?? "Choose Model"
+    }
+
+    func chooseModel(_ id: String?, effort: String? = nil) {
+        preferredModel = id
+        reasoningEffort = effort
+        modelOverrides[selected?.id ?? ""] = (id, effort)
+    }
+
+    func refreshModels() async {
+        guard state == .ready else { return }
+        do {
+            var params: [String: JSONValue] = ["limit": .number(100)]
+            let cwd = selected?.directory ?? workspacePath
+            if !cwd.isEmpty { params["cwd"] = .string(cwd) }
+            let response = try await rpc("model/list", params)
+            availableModels = response["data"].array
+        } catch { report(error) }
     }
 
     func togglePin(_ thread: ThreadSummary) {
@@ -167,19 +219,22 @@ final class WorkspaceModel: ObservableObject {
         } catch { report(error) }
     }
 
-    func refreshThreads(query: String, archived: Bool, more: Bool = false) async {
+    func refreshThreads(query: String, archived: Bool, more: Bool = false, rootHistory: Bool? = nil) async {
         guard state == .ready else { return }
         let requested = UUID()
         listing = requested
         listQuery = query
         self.archived = archived
+        if let rootHistory { webRootHistory = rootHistory }
         var params: [String: JSONValue] = ["limit": .number(35), "archived": .bool(archived)]
         if !query.isEmpty { params["searchTerm"] = .string(query) }
+        if usesWebGateway && !workspacePath.isEmpty && !webRootHistory { params["cwd"] = .string(workspacePath) }
         if more, let cursor = nextThreadCursor { params["cursor"] = .string(cursor) }
         do {
-            let result = try await rpc("thread/list", params)
+            let result = try await rpc(webRootHistory ? "history/list" : "thread/list", params)
             guard requested == listing else { return }
-            let page = result["data"].array.compactMap(ThreadSummary.init)
+            let matches = result["data"].array.compactMap(ThreadSummary.init)
+            let page = webRootHistory && !query.isEmpty ? matches.filter { $0.title.localizedCaseInsensitiveContains(query) } : matches
             let known = Set(threads.map(\.id))
             threads = more ? threads + page.filter { !known.contains($0.id) } : page
             nextThreadCursor = result["nextCursor"].string
@@ -195,6 +250,7 @@ final class WorkspaceModel: ObservableObject {
         selected = thread
         resumedThread = nil
         replaceTranscript()
+        recallModel()
         loadDraft()
         await restore(thread, selection: requested)
     }
@@ -222,7 +278,12 @@ final class WorkspaceModel: ObservableObject {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let image = attachment
         let mention = skillMention
-        guard state == .ready, !busy, !loadingThread, !text.isEmpty || image != nil || mention != nil else { return }
+        guard state == .ready, !busy, !loadingThread, selected?.readOnly != true,
+              !text.isEmpty || image != nil || mention != nil else { return }
+        if usesWebGateway {
+            await sendWeb(text: text, attachment: image, mention: mention)
+            return
+        }
         guard text.utf8.count <= 96_000 else {
             notification = "The message exceeds the 96 KB client limit."
             return
@@ -281,6 +342,16 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func interrupt() async {
+        if usesWebGateway {
+            guard let webInstance, selected?.readOnly != true else { return }
+            do {
+                var target: [String: JSONValue] = ["instanceId": .string(webInstance)]
+                if let selected { target["threadId"] = .string(selected.id) }
+                if let activeTurn { target["turnId"] = .string(activeTurn) }
+                _ = try await web.event("user:interrupt", target)
+            } catch { report(error) }
+            return
+        }
         guard let selected, let activeTurn else { return }
         do { _ = try await rpc("turn/interrupt", ["threadId": .string(selected.id), "turnId": .string(activeTurn)]) }
         catch { report(error) }
@@ -296,15 +367,25 @@ final class WorkspaceModel: ObservableObject {
               !allow || approval.hasScope || affectedChange(for: approval) != nil else { return }
         let current = epoch
         approvals.removeAll { $0.id == approval.id }
-        do { try await connection.respond(id: approval.id, result: approval.reply(allow: allow)) }
+        do {
+            if usesWebGateway {
+                guard var target = webApprovalTargets.removeValue(forKey: approval.id) else { return }
+                target["decision"] = .string(allow ? "accept" : "decline")
+                _ = try await web.event("user:approval", target)
+            } else {
+                try await connection.respond(id: approval.id, result: approval.reply(allow: allow))
+            }
+        }
         catch {
             if current == epoch { report(error) }
         }
     }
 
     func changeThread(_ thread: ThreadSummary, method: String, name: String? = nil) async {
+        guard !thread.readOnly else { return }
         var params: [String: JSONValue] = ["threadId": .string(thread.id)]
         if let name { params["name"] = .string(name) }
+        if usesWebGateway { params["cwd"] = .string(thread.directory) }
         do {
             let response = try await rpc(method, params)
             if method == "thread/fork", let fork = ThreadSummary(response["thread"]) {
@@ -323,7 +404,9 @@ final class WorkspaceModel: ObservableObject {
     func rpc(_ method: String, _ params: [String: JSONValue] = [:]) async throws -> JSONValue {
         guard state == .ready else { throw AppServerConnection.Failure.disconnected }
         let current = epoch
-        let result = try await connection.call(method, params)
+        let result: JSONValue
+        if usesWebGateway { result = try await webRPC(method, params) }
+        else { result = try await connection.call(method, params) }
         guard current == epoch else { throw ConnectionChanged() }
         return result
     }
@@ -361,18 +444,31 @@ final class WorkspaceModel: ObservableObject {
     }
 
     private func connect(_ profile: ServerProfile, epoch requested: UUID, recovering: Bool) async {
-        guard requested == epoch, let url = ServerEndpoint.url(profile.address) else { return }
+        guard requested == epoch, let url = validatedAddress(profile.address) else { return }
         do {
             let secret = try ServerProfiles.token(for: profile.id)
-            _ = try await connection.connect(url: url, token: secret)
+            if profile.isWebGateway {
+                let initData = try await web.connect(url: url, profileID: profile.id, enrollment: secret)
+                guard requested == epoch else { return }
+                pairedGateway = true
+                gatewayWorkspaces = initData["workDirs"].array.compactMap {
+                    $0.string ?? $0["path"].string ?? $0["cwd"].string
+                }
+                if gatewayWorkspaces.isEmpty, let cwd = initData["cwd"].string { gatewayWorkspaces = [cwd] }
+            } else {
+                _ = try await connection.connect(url: url, token: secret)
+            }
             guard requested == epoch else { return }
             state = .ready
             notification = nil
             if recovering, let selected { await restore(selected, selection: selection) }
             if requested == epoch { await refreshThreads(query: listQuery, archived: archived) }
+            if requested == epoch { await refreshModels() }
         } catch {
             guard requested == epoch else { return }
             connection.close()
+            web.close()
+            pairedGateway = false
             state = recovering ? .reconnecting : .offline
             report(error)
         }
@@ -381,6 +477,8 @@ final class WorkspaceModel: ObservableObject {
     private func lostConnection(_ error: any Error) {
         guard state == .ready else { return }
         approvals = []
+        webApprovalTargets = [:]
+        webInstance = nil
         activeTurn = nil
         resumedThread = nil
         state = .reconnecting
@@ -406,6 +504,10 @@ final class WorkspaceModel: ObservableObject {
     }
 
     private func restore(_ thread: ThreadSummary, selection requested: UUID) async {
+        if usesWebGateway {
+            await restoreWeb(thread, selection: requested)
+            return
+        }
         loadingThread = true
         snapshotEvents = []
         defer {
@@ -456,12 +558,18 @@ final class WorkspaceModel: ObservableObject {
             "sortDirection": .string("desc")
         ]
         if let cursor { params["cursor"] = .string(cursor) }
+        if usesWebGateway, let selected {
+            params["cwd"] = .string(selected.directory)
+            params["readOnly"] = .bool(selected.readOnly)
+        }
         return try await rpc("thread/turns/list", params)
     }
 
     private func replaceTranscript() {
         refreshTask?.cancel()
         refreshTask = nil
+        webInstance = nil
+        webMessageItem = nil
         transcript = Transcript()
         bufferedDeltas = []
         snapshotEvents = nil
@@ -540,14 +648,7 @@ final class WorkspaceModel: ObservableObject {
         case "item/agentMessage/delta", "item/plan/delta", "item/commandExecution/outputDelta":
             guard let id = params["itemId"]?.string, let delta = params["delta"]?.string else { return }
             let kind = method.components(separatedBy: "/")[1]
-            bufferedDeltas.append((id, kind, delta))
-            if bufferedDeltas.count >= 96 { flushDeltas() }
-            else if refreshTask == nil {
-                refreshTask = Task { [weak self] in
-                    do { try await Task.sleep(for: .milliseconds(45)) } catch { return }
-                    self?.flushDeltas()
-                }
-            }
+            enqueueDelta(id: id, kind: kind, text: delta)
         case "error":
             if params["willRetry"]?.boolean != true { notification = params["error"]?["message"].string }
         default:
@@ -568,6 +669,222 @@ final class WorkspaceModel: ObservableObject {
                 running = false
             }
             if !reconstructing, status == "failed" { notification = turn["error"]["message"].string ?? "The turn failed." }
+        }
+    }
+
+    private func validatedAddress(_ value: String) -> URL? {
+        if let direct = ServerEndpoint.url(value) { return direct }
+        guard let url = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme == "https", url.host?.isEmpty == false, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil, ["", "/"].contains(url.path) else { return nil }
+        return url.url
+    }
+
+    private func recallModel() {
+        let choice = modelOverrides[selected?.id ?? ""]
+        preferredModel = choice?.model
+        reasoningEffort = choice?.effort
+    }
+
+    private func webRPC(_ method: String, _ params: [String: JSONValue]) async throws -> JSONValue {
+        switch method {
+        case "thread/list", "history/list":
+            let response = try await web.event(method == "history/list" ? "history:list" : "thread:list", params)
+            return .object(["data": .array(response["threads"].array.map(WebGatewayHistory.thread)),
+                            "nextCursor": response["nextCursor"]])
+        case "thread/turns/list":
+            return WebGatewayHistory.paginatedTurns(try await web.event("thread:history", params))
+        case "model/list":
+            let response = try await web.event("models:read", params)
+            return .object(["data": response["models"], "nextCursor": response["nextCursor"]])
+        case "thread/name/set":
+            return try await web.event("thread:rename", params)
+        case "thread/archive":
+            return try await web.event("thread:archive", params)
+        case "thread/unarchive":
+            return try await web.event("thread:unarchive", params)
+        case "thread/fork":
+            let response = try await web.event("session:fork", params)
+            if let id = response["threadId"].string ?? response["sessionId"].string {
+                return .object(["thread": .object(["id": .string(id), "cwd": params["cwd"] ?? .null])])
+            }
+            return response
+        case "skills/list":
+            var adjusted = params
+            if let cwd = params["cwds"]?.array.first { adjusted["cwd"] = cwd }
+            return .object(["data": try await web.event("skills:read", adjusted)["entries"]])
+        case "mcpServerStatus/list":
+            let response = try await web.event("mcp:read", params)
+            return .object(["data": response["servers"], "nextCursor": response["nextCursor"]])
+        case "fs/readDirectory", "fs/readFile":
+            return try await web.event(method == "fs/readDirectory" ? "fs:readDirectory" : "fs:readFile", params)
+        default:
+            throw RPCError(code: -32601, message: "This operation is unavailable through Codex-Mobile-Web.")
+        }
+    }
+
+    private func restoreWeb(_ thread: ThreadSummary, selection requested: UUID) async {
+        loadingThread = true
+        var params: [String: JSONValue] = [
+            "threadId": .string(thread.id), "cwd": .string(thread.directory),
+            "readOnly": .bool(thread.readOnly), "limit": .number(12), "targetMessages": .number(30)
+        ]
+        if thread.directory.isEmpty { params.removeValue(forKey: "cwd") }
+        defer { if selection == requested { loadingThread = false } }
+        do {
+            let response = try await web.event("thread:history", params)
+            guard selection == requested else { return }
+            if let value = ThreadSummary(WebGatewayHistory.thread(response["thread"])), !thread.readOnly {
+                selected = value
+            }
+            installSnapshot(response["thread"]["turns"].array, cursor: response["nextCursor"].string)
+            running = !thread.readOnly && (selected?.activity == "active" || activeTurn != nil)
+            if !thread.readOnly {
+                let target = try await web.event("thread:select", params)
+                if selection == requested { webInstance = target["instanceId"].string }
+            }
+        } catch { if requested == selection { report(error) } }
+    }
+
+    private func sendWeb(text: String, attachment: DraftAttachment?, mention: JSONValue?) async {
+        let requestEpoch = epoch
+        let current = selection
+        guard text.utf16.count <= 50_000 else {
+            notification = "The server accepts messages up to 50,000 characters."
+            return
+        }
+        busy = true
+        defer { if requestEpoch == epoch { busy = false } }
+        do {
+            if webInstance == nil {
+                let event = selected == nil ? "session:new" : "thread:select"
+                let cwd = selected?.directory ?? workspacePath
+                var params: [String: JSONValue] = [:]
+                if !cwd.isEmpty { params["cwd"] = .string(cwd) }
+                if let selected { params["threadId"] = .string(selected.id) }
+                let target = try await web.event(event, params)
+                guard current == selection else { return }
+                webInstance = target["instanceId"].string
+            }
+            guard let webInstance else { throw AppServerConnection.Failure.malformed }
+            var params: [String: JSONValue] = [
+                "text": .string(text), "instanceId": .string(webInstance),
+                "clientRequestId": .string(UUID().uuidString)
+            ]
+            if let selected { params["threadId"] = .string(selected.id) }
+            if let attachment {
+                params["attachments"] = .array([.object([
+                    "name": .string("image.jpg"), "mimeType": .string("image/jpeg"),
+                    "data": .string(attachment.data.base64EncodedString())
+                ])])
+            }
+            if let mention {
+                var parts: [JSONValue] = []
+                if !text.isEmpty { parts.append(.object(["type": .string("text"), "text": .string(text)])) }
+                parts.append(mention)
+                params["parts"] = .array(parts)
+            }
+            var turn: [String: JSONValue] = [:]
+            if let preferredModel { turn["model"] = .string(preferredModel) }
+            if let reasoningEffort { turn["effort"] = .string(reasoningEffort) }
+            params["turn"] = .object(turn)
+            let result = try await web.event("user:message", params)
+            guard current == selection else { return }
+            if selected == nil, let id = result["threadId"].string { adoptWebThread(id, title: text) }
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+            if self.attachment?.id == attachment?.id { self.attachment = nil }
+            if skillMention == mention { skillMention = nil }
+            await refreshThreads(query: listQuery, archived: archived)
+        } catch { if requestEpoch == epoch { report(error) } }
+    }
+
+    private func adoptWebThread(_ id: String, title: String) {
+        guard selected == nil else { return }
+        selected = ThreadSummary(.object(["id": .string(id), "name": .string(String(title.prefix(84))),
+                                          "cwd": .string(workspacePath)]))
+        modelOverrides[id] = modelOverrides[""]
+        modelOverrides.removeValue(forKey: "")
+        guard let server else { return }
+        do {
+            try localStore.saveDraft(draft, server: server.id, thread: id)
+            try localStore.saveDraft("", server: server.id, thread: "")
+        } catch { report(error) }
+    }
+
+    private func processWeb(_ envelope: JSONValue) {
+        guard let type = envelope["type"].string else { return }
+        let payload = envelope["payload"]
+        let threadID = envelope["sessionId"].string ?? payload["sessionId"].string
+        let instance = envelope["instanceId"].string ?? payload["instanceId"].string
+        guard selected?.readOnly != true, (threadID != nil && threadID == selected?.id) ||
+              (instance != nil && instance == webInstance) else { return }
+        let seq = envelope["seq"].integer ?? 0
+        let id = "web:\(envelope["epoch"].string ?? "live"):\(seq)"
+        switch type {
+        case "init":
+            if let instance { webInstance = instance }
+            if let threadID { adoptWebThread(threadID, title: draft) }
+        case "status":
+            running = payload["busy"].boolean == true
+            activeTurn = payload["turnId"].string
+            if !running { webMessageItem = nil; flushDeltas() }
+        case "user_message":
+            webMessageItem = nil
+            if let threadID { adoptWebThread(threadID, title: payload["text"].string ?? "") }
+            let text = payload["text"].string ?? ""
+            var content: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]
+            content += payload["attachments"].array.map { attachment in
+                .object(["type": .string("image"), "name": attachment["name"]])
+            }
+            transcript.upsert(.object(["id": .string(id), "type": .string("userMessage"), "content": .array(content)]))
+            publishItems()
+        case "text_delta":
+            guard let text = payload["text"].string else { return }
+            if webMessageItem == nil { webMessageItem = id }
+            enqueueDelta(id: webMessageItem ?? id, kind: "agentMessage", text: text)
+        case "reasoning":
+            guard let text = payload["text"].string else { return }
+            let item = payload["itemId"].string ?? "reasoning:\(activeTurn ?? id)"
+            enqueueDelta(id: item, kind: "reasoning", text: text)
+        case "tool_use", "tool_result":
+            webMessageItem = nil
+            flushDeltas()
+            if let name = payload["name"].string ?? payload["toolName"].string {
+                transcript.upsert(.object(["id": .string(payload["toolUseId"].string ?? id),
+                    "type": .string("mcpToolCall"), "tool": .string(name),
+                    "status": .string(payload["output"].string ?? payload["result"].string ?? "")]))
+                publishItems()
+            }
+        case "approval_request":
+            guard let threadID, payload["command"].string?.isEmpty == false || payload["reason"].string != nil,
+                  let request = payload["approvalId"].string ?? payload["requestId"].string else { return }
+            let identifier = JSONValue.string("web:\(request)")
+            let message = RPCMessage(id: identifier, method: "item/commandExecution/requestApproval",
+                                     params: ["threadId": .string(threadID), "command": payload["command"],
+                                              "reason": payload["reason"], "cwd": payload["cwd"]])
+            if let approval = Approval(message), !approvals.contains(where: { $0.id == identifier }) {
+                approvals.append(approval)
+                webApprovalTargets[identifier] = [
+                    "approvalId": .string(request), "threadId": .string(threadID),
+                    "instanceId": instance.map(JSONValue.string) ?? .null,
+                    "turnId": payload["turnId"], "itemId": payload["itemId"], "needId": payload["needId"],
+                ]
+            }
+        case "error":
+            notification = payload["message"].string ?? payload["text"].string
+        default:
+            break
+        }
+    }
+
+    private func enqueueDelta(id: String, kind: String, text: String) {
+        bufferedDeltas.append((id, kind, text))
+        if bufferedDeltas.count >= 96 { flushDeltas() }
+        else if refreshTask == nil {
+            refreshTask = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(45)) } catch { return }
+                self?.flushDeltas()
+            }
         }
     }
 

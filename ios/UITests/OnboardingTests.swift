@@ -13,6 +13,10 @@ final class OnboardingTests: XCTestCase {
         add.tap()
         XCTAssertTrue(app.secureTextFields["Bearer token"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Save"].isEnabled)
+        let address = app.textFields["server.address"]
+        address.tap()
+        address.typeText("https://codex.example.com")
+        XCTAssertTrue(app.secureTextFields["Web enrollment token"].exists)
         app.buttons["Cancel"].tap()
         XCTAssertTrue(add.waitForExistence(timeout: 5))
     }

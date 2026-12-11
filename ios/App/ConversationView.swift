@@ -35,6 +35,7 @@ struct DraftAttachment: Identifiable, Sendable {
 struct ConversationView: View {
     @ObservedObject var model: WorkspaceModel
     let openServers: () -> Void
+    let openModels: () -> Void
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("theme") private var theme = "system"
@@ -59,7 +60,12 @@ struct ConversationView: View {
                         VStack(spacing: 8) {
                             if let notice = model.notification { noticeBar(notice) }
                             if !model.approvals.isEmpty { approvalMenu }
-                            composer
+                            if model.selected?.readOnly == true {
+                                Label("Read-only CLI history", systemImage: "lock")
+                                    .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 10)
+                            } else {
+                                composer
+                            }
                         }
                         .frame(maxWidth: 780)
                         .padding(.horizontal, 16)
@@ -105,9 +111,20 @@ struct ConversationView: View {
                             .frame(minHeight: 240)
                         }
                     }
-                    if model.nextTurnCursor != nil {
-                        Button("Load Earlier Messages") { Task { await model.moreHistory() } }
-                            .disabled(model.loadingThread)
+                    if let cursor = model.nextTurnCursor {
+                        Button {
+                            let anchor = model.items.first?.id
+                            followTail = false
+                            Task {
+                                await model.moreHistory()
+                                if let anchor { proxy.scrollTo(anchor, anchor: .top) }
+                            }
+                        } label: {
+                            Label("Load Earlier Messages", systemImage: "clock.arrow.circlepath")
+                                .frame(minHeight: 44)
+                        }
+                        .disabled(model.loadingThread)
+                        .id(cursor)
                     }
                     ForEach(model.items) { item in MessageRow(item: item) }
                     Color.clear.frame(height: 1).id("transcript-bottom")
@@ -186,7 +203,7 @@ struct ConversationView: View {
                 }
                 .accessibilityLabel("Conversation Actions")
                 TextField(model.running ? "Guide the active turn" : "Message Codex", text: $model.draft, axis: .vertical)
-                    .lineLimit(1...6)
+                    .lineLimit(1...7)
                     .padding(.vertical, 12)
                     .accessibilityIdentifier("composer.message")
                 if model.running {
@@ -199,8 +216,11 @@ struct ConversationView: View {
                 Button {
                     Task { await model.send() }
                 } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.title)
+                    Image(systemName: "arrow.up")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 35, height: 35)
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .background(Color.primary, in: Circle())
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(model.running ? "Guide Turn" : "Send Message")
@@ -209,8 +229,24 @@ struct ConversationView: View {
                           (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
                            model.attachment == nil && model.skillMention == nil))
             }
+            Button(action: openModels) {
+                HStack(spacing: 6) {
+                    Image(systemName: "slider.horizontal.3")
+                    Text(model.modelButtonTitle).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 11)
+                .frame(minHeight: 38)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.state != .ready)
+            .accessibilityLabel("Choose Model")
+            .accessibilityValue(model.modelButtonTitle)
+            .accessibilityIdentifier("composer.models")
         }
-        .padding(3)
+        .padding(5)
         .modifier(ComposerSurface(opaque: reduceTransparency))
     }
 

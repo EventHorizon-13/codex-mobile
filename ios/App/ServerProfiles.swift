@@ -6,6 +6,7 @@ struct ServerProfile: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var name: String
     var address: String
+    var isWebGateway: Bool { URL(string: address)?.scheme == "https" }
 }
 
 enum ServerProfiles {
@@ -22,8 +23,8 @@ enum ServerProfiles {
         }
     }
 
-    static func token(for id: UUID) throws -> String {
-        var query = key(id)
+    static func token(for id: UUID, slot: String = "") throws -> String {
+        var query = key(id, slot: slot)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -35,8 +36,8 @@ enum ServerProfiles {
         return token
     }
 
-    static func setToken(_ token: String, for id: UUID) throws {
-        let query = key(id)
+    static func setToken(_ token: String, for id: UUID, slot: String = "") throws {
+        let query = key(id, slot: slot)
         let attributes: [String: Any] = [kSecValueData as String: Data(token.utf8)]
         var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
@@ -47,14 +48,14 @@ enum ServerProfiles {
         guard status == errSecSuccess else { throw KeychainError(status: status) }
     }
 
-    static func deleteToken(for id: UUID) throws {
-        let status = SecItemDelete(key(id) as CFDictionary)
+    static func deleteToken(for id: UUID, slot: String = "") throws {
+        let status = SecItemDelete(key(id, slot: slot) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
 
-    private static func key(_ id: UUID) -> [String: Any] {
+    private static func key(_ id: UUID, slot: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service, kSecAttrAccount as String: id.uuidString]
+         kSecAttrService as String: service, kSecAttrAccount as String: id.uuidString + slot]
     }
 
     struct KeychainError: LocalizedError {

@@ -82,14 +82,19 @@ private struct ServerEditor: View {
             Form {
                 Section("Connection") {
                     TextField("Name", text: $name)
-                    TextField("wss://host.example/codex", text: $address)
+                    TextField("https://codex.example.com", text: $address)
+                        .accessibilityIdentifier("server.address")
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField(editing == nil ? "Bearer token" : "New bearer token", text: $token)
+                    SecureField(address.trimmingCharacters(in: .whitespaces).hasPrefix("https://")
+                                ? "Web enrollment token" : "Bearer token", text: $token)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityIdentifier("server.token")
+                } footer: {
+                    Text("Use your Codex-Mobile-Web HTTPS address and its enrollment token to open existing conversations.")
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
@@ -131,6 +136,11 @@ struct ProjectView: View {
                     Text("Connect a server to select a project.").foregroundStyle(.secondary)
                 } else {
                     Section("Working Directory for New Conversations") {
+                        if !model.gatewayWorkspaces.isEmpty {
+                            ForEach(model.gatewayWorkspaces, id: \.self) { directory in
+                                Button(directory) { model.workspacePath = directory; dismiss() }
+                            }
+                        }
                         TextField("/path/to/project", text: $path)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                         Button("Use Directory") {
@@ -190,7 +200,10 @@ struct ModelsView: View {
                 if let selected = models.first(where: { $0["model"].string == model.preferredModel }) {
                     let levels = selected["supportedReasoningEfforts"].array.compactMap { $0["reasoningEffort"].string }
                     if !levels.isEmpty {
-                        Picker("Reasoning Effort", selection: $model.reasoningEffort) {
+                        Picker("Reasoning Effort", selection: Binding(
+                            get: { model.reasoningEffort },
+                            set: { model.chooseModel(model.preferredModel, effort: $0) }
+                        )) {
                             Text("Server Default").tag(Optional<String>.none)
                             ForEach(levels, id: \.self) { level in
                                 Text(level.capitalized).tag(Optional(level))
@@ -208,8 +221,7 @@ struct ModelsView: View {
 
     private func modelButton(_ name: String, value: String?) -> some View {
         Button {
-            model.preferredModel = value
-            model.reasoningEffort = nil
+            model.chooseModel(value)
         } label: {
             HStack {
                 Text(name)
@@ -225,6 +237,8 @@ struct ModelsView: View {
         defer { loading = false }
         do {
             var params: [String: JSONValue] = ["limit": .number(50)]
+            let cwd = model.selected?.directory ?? model.workspacePath
+            if !cwd.isEmpty { params["cwd"] = .string(cwd) }
             if more, let cursor { params["cursor"] = .string(cursor) }
             let result = try await model.rpc("model/list", params)
             models = (more ? models : []) + result["data"].array

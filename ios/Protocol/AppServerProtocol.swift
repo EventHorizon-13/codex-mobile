@@ -28,6 +28,7 @@ public enum JSONValue: Codable, Hashable, Sendable {
         }
     }
 
+    public var object: [String: JSONValue]? { if case .object(let value) = self { value } else { nil } }
     public var string: String? { if case .string(let value) = self { value } else { nil } }
     public var integer: Int64? { if case .number(let value) = self { value } else { nil } }
     public var boolean: Bool? { if case .bool(let value) = self { value } else { nil } }
@@ -158,15 +159,15 @@ public struct Transcript: Sendable {
             text = item["text"].string ?? previous?.text ?? ""
             details = previous?.details ?? ""
         }
-        write(TranscriptItem(id: id, kind: kind, text: Self.bounded(text), details: Self.bounded(details)))
+        write(TranscriptItem(id: id, kind: kind, text: text, details: details))
     }
 
     public mutating func append(_ delta: String, to id: String, kind: String) {
         var item = index[id].map { items[$0] } ?? TranscriptItem(id: id, kind: kind, text: "", details: "")
         if kind == "commandExecution" {
-            item.details = Self.bounded(item.details + delta)
+            item.details += delta
         } else {
-            item.text = Self.bounded(item.text + delta)
+            item.text += delta
         }
         write(item)
     }
@@ -178,11 +179,5 @@ public struct Transcript: Sendable {
             index[item.id] = items.count
             items.append(item)
         }
-    }
-
-    private static func bounded(_ text: String) -> String {
-        let limit = 96_000
-        if text.utf8.count <= limit { return text }
-        return String(decoding: text.utf8.prefix(limit), as: UTF8.self) + "\n[Truncated]"
     }
 }

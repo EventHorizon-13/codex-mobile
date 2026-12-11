@@ -12,7 +12,10 @@ struct WorkspaceView: View {
     @State private var destination: Destination?
     @State private var showSidebar = false
     @State private var search = ""
-    @State private var archive = false
+    @State private var viewHistory = HistoryFilter.recent
+    private enum HistoryFilter: String { case recent, archive, cli }
+    private var archive: Bool { viewHistory == .archive }
+    private var rootHistory: Bool { viewHistory == .cli && model.usesWebGateway }
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var nextDestination: Destination?
     @State private var nextRename: ThreadSummary?
@@ -55,7 +58,8 @@ struct WorkspaceView: View {
     }
 
     private var conversation: some View {
-        ConversationView(model: model, openServers: { destination = .servers })
+        ConversationView(model: model, openServers: { destination = .servers },
+                         openModels: { destination = .models })
             .navigationTitle(model.selected?.title ?? "New Conversation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -114,6 +118,7 @@ struct WorkspaceView: View {
                         } label: {
                             Label(model.pinned.contains(thread.id) ? "Unpin" : "Pin", systemImage: "pin")
                         }
+                        if !thread.readOnly {
                         Button {
                             name = thread.title
                             if showSidebar {
@@ -131,29 +136,32 @@ struct WorkspaceView: View {
                             let method = archive ? "thread/unarchive" : "thread/archive"
                             Task { await model.changeThread(thread, method: method) }
                         } label: { Label(archive ? "Restore" : "Archive", systemImage: "archivebox") }
+                        }
                     }
                 }
                 if model.nextThreadCursor != nil {
                     Button("More Conversations") {
-                        Task { await model.refreshThreads(query: search, archived: archive, more: true) }
+                        Task { await model.refreshThreads(query: search, archived: archive, more: true, rootHistory: rootHistory) }
                     }
                 }
             } header: {
-                Picker("Conversation List", selection: $archive) {
-                    Text("Recent").tag(false)
-                    Text("Archived").tag(true)
+                Picker("Conversation List", selection: $viewHistory) {
+                    Text("Recent").tag(HistoryFilter.recent)
+                    Text("Archived").tag(HistoryFilter.archive)
+                    if model.usesWebGateway { Text("CLI History").tag(HistoryFilter.cli) }
                 }
                 .pickerStyle(.segmented)
             }
         }
         .listStyle(.sidebar)
         .searchable(text: $search, prompt: "Search Conversations")
-        .refreshable { await model.refreshThreads(query: search, archived: archive) }
-        .task(id: Query(text: search, archive: archive, ready: model.state == .ready)) {
+        .refreshable { await model.refreshThreads(query: search, archived: archive, rootHistory: rootHistory) }
+        .task(id: Query(text: search, archive: archive, root: rootHistory, directory: model.workspacePath,
+                        ready: model.state == .ready)) {
             guard model.state == .ready else { return }
             do { try await Task.sleep(for: .milliseconds(230)) }
             catch { return }
-            await model.refreshThreads(query: search, archived: archive)
+            await model.refreshThreads(query: search, archived: archive, rootHistory: rootHistory)
         }
     }
 
@@ -193,6 +201,8 @@ struct WorkspaceView: View {
     private struct Query: Hashable {
         let text: String
         let archive: Bool
+        let root: Bool
+        let directory: String
         let ready: Bool
     }
 }

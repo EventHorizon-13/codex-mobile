@@ -11,12 +11,24 @@ struct MessageRow: View {
             Text(item.text)
                 .textSelection(.enabled)
                 .padding(.horizontal, 15).padding(.vertical, 11)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 17))
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 21))
+                .padding(.leading, 34)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityLabel("You: \(item.text)")
         case "agentMessage":
-            richText(item.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 8) {
+                richText(item.text)
+                if !item.text.isEmpty {
+                    Button { UIPasteboard.general.string = item.text } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.footnote).frame(width: 44, height: 36, alignment: .leading)
+                    }
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy Response")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         case "plan":
             disclosure("Plan", icon: "list.bullet.clipboard")
         case "reasoning":
@@ -52,19 +64,43 @@ struct MessageRow: View {
     }
 
     private func richText(_ message: String) -> some View {
-        let blocks = message.components(separatedBy: "```")
+        let blocks = ConversationMarkdown.blocks(message)
         return VStack(alignment: .leading, spacing: 12) {
             ForEach(blocks.indices, id: \.self) { index in
-                let text = blocks[index]
-                if index.isMultiple(of: 2) {
-                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { prose(text) }
-                } else if let line = text.firstIndex(of: "\n") {
-                    code(String(text[text.index(after: line)...]), language: String(text[..<line]))
-                } else if !text.isEmpty {
-                    code(text, language: "")
+                switch blocks[index] {
+                case .paragraph(let text):
+                    prose(text)
+                case .heading(let level, let text):
+                    prose(text).font(level == 1 ? .title2.weight(.semibold) : .headline)
+                        .accessibilityAddTraits(.isHeader)
+                case .quote(let text):
+                    prose(text).foregroundStyle(.secondary).padding(.leading, 10)
+                case .code(let language, let text):
+                    code(text, language: language)
+                case .table(let rows):
+                    table(rows)
                 }
             }
         }
+    }
+
+    private func table(_ rows: [[String]]) -> some View {
+        ScrollView(.horizontal) {
+            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 0) {
+                ForEach(rows.indices, id: \.self) { row in
+                    GridRow {
+                        ForEach(rows[row].indices, id: \.self) { column in
+                            prose(rows[row][column])
+                                .font(row == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                                .padding(.vertical, 8)
+                        }
+                    }
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                }
+            }
+            .padding(.horizontal, 10)
+        }
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func prose(_ text: String) -> some View {

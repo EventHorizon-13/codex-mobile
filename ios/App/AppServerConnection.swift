@@ -52,7 +52,7 @@ final class AppServerConnection {
         }
         let info = try await call("initialize", [
             "clientInfo": .object(["name": .string("codex_mobile_ios"), "title": .string("Codex Mobile"),
-                                  "version": .string("0.1.0")])
+                                  "version": .string("0.2.0")])
         ])
         try await send(RPCMessage(method: "initialized", params: [:]), on: socket)
         return info
@@ -129,7 +129,7 @@ final class AppServerConnection {
 }
 
 
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)

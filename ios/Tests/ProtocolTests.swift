@@ -42,3 +42,57 @@ final class ProtocolTests: XCTestCase {
         XCTAssertNil(ServerEndpoint.url("wss://name:secret@example.test"))
     }
 }
+
+extension ProtocolTests {
+    func testGatewaySocketFramingKeepsArgumentsAndAckID() throws {
+        let command = try WebSocketPacket.event("thread:list", ["limit": .number(35)], ack: 7)
+        XCTAssertTrue(command.hasPrefix("427["))
+        XCTAssertEqual(try WebSocketPacket.parse(#"437[{"ok":true,"threads":[]}]"#),
+                       .ack(7, .object(["ok": .bool(true), "threads": .array([])])))
+        XCTAssertEqual(try WebSocketPacket.parse("2"), .ping(""))
+        XCTAssertEqual(try WebSocketPacket.parse(#"42["agent:event",{"type":"init"}]"#),
+                       .event("agent:event", .object(["type": .string("init")])))
+    }
+
+    func testFullLongRepliesAndToolOutputRemainAvailable() {
+        let long = String(repeating: "会话正文\n", count: 20_000)
+        var transcript = Transcript()
+        transcript.append(long, to: "long", kind: "agentMessage")
+        transcript.append("finished", to: "long", kind: "agentMessage")
+        transcript.upsert(.object(["id": .string("command"), "type": .string("commandExecution"),
+                                   "aggregatedOutput": .string(long)]))
+        XCTAssertEqual(transcript.items.first?.text, long + "finished")
+        XCTAssertEqual(transcript.items.last?.details, long)
+    }
+
+    func testGatewayHistoryKeepsOrderAndStableIDs() {
+        let older: JSONValue = .object(["id": .string("old")])
+        let newer: JSONValue = .object(["id": .string("new")])
+        let result: JSONValue = .object(["thread": .object(["turns": .array([older, newer])]),
+                                         "nextCursor": .string("opaque")])
+        XCTAssertEqual(WebGatewayHistory.paginatedTurns(result)["data"].array, [newer, older])
+        XCTAssertEqual(WebGatewayHistory.paginatedTurns(result)["nextCursor"].string, "opaque")
+    }
+}
+
+extension ProtocolTests {
+    func testMarkdownShowsFencesHeadingsAndTables() {
+        let source = """
+        ## Result
+
+        | Step | Status |
+        | --- | --- |
+        | Build | Passed |
+
+        ~~~swift
+        print("OK")
+        ~~~
+
+        Final paragraph.
+        """
+        XCTAssertEqual(ConversationMarkdown.blocks(source), [
+            .heading(2, "Result"), .table([["Step", "Status"], ["Build", "Passed"]]),
+            .code("swift", "print(\"OK\")"), .paragraph("Final paragraph.")
+        ])
+    }
+}
