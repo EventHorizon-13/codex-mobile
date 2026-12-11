@@ -1,0 +1,41 @@
+name: Native Rust Bridge
+
+on:
+  push:
+    branches: [feature/native-ios]
+    paths:
+      - 'server/**'
+      - '.github/workflows/native-bridge.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bridge:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+          - runner: ubuntu-24.04-arm
+            platform: linux-aarch64
+          - runner: macos-26
+            platform: macos-aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: cargo +stable clippy --workspace --all-targets -- -D warnings
+      - run: cargo +stable test --workspace
+      - run: cargo +stable build --release --workspace
+      - uses: actions/upload-artifact@v7
+        with:
+          name: codex-mobile-server-${{ matrix.platform }}
+          path: server/target/release/codex-mobile-server
+          if-no-files-found: error

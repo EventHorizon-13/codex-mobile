@@ -1,0 +1,7 @@
+[workspace]
+members = ["bridge"]
+resolver = "2"
+
+[profile.release]
+lto = "thin"
+strip = true

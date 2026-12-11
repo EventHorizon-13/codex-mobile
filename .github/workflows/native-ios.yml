@@ -3,6 +3,11 @@ name: Native iOS
 on:
   push:
     branches: [feature/native-ios]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/native-ios.yml'
+      - 'package.json'
+      - 'package-lock.json'
   workflow_dispatch:
     inputs:
       run_tests:
