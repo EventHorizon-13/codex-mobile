@@ -13,6 +13,7 @@ struct MessageRow: View {
         case "userMessage":
             Text(item.text)
                 .font(.body)
+                .foregroundStyle(palette.userText)
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 .padding(.horizontal, 15).padding(.vertical, 11)

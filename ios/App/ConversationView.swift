@@ -49,6 +49,10 @@ struct ConversationView: View {
     @State private var pinnedBottom = true
     @State private var export = false
     @State private var exportFormat = "markdown"
+    @StateObject private var dictation = ChatDictation()
+    @State private var showsEffort = false
+    @State private var showsPermissions = false
+    @State private var showsUsage = false
 
     var body: some View {
         Group {
@@ -86,6 +90,11 @@ struct ConversationView: View {
         .background {
             (theme == "black" ? Color.black : palette.canvas).ignoresSafeArea()
         }
+        .onChange(of: model.selected?.id) { _ in resetComposerControls() }
+        .onChange(of: composing) { focused in
+            if !focused { showsEffort = false }
+        }
+        .onDisappear(perform: resetComposerControls)
         .sheet(item: $approval) { request in approvalSheet(request) }
         .task(id: photo) {
             guard let photo else { return }
@@ -198,42 +207,95 @@ struct ConversationView: View {
     }
 
     private var composer: some View {
-        VStack(spacing: 7) {
-            if model.state == .ready {
-                Button(action: openModels) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                        Text(model.modelButtonTitle).fontWeight(.semibold).lineLimit(1)
-                        if let effort = model.displayedReasoningEffort {
-                            Capsule().fill(palette.hairline).frame(width: 1, height: 12)
-                            Text(LocalizedStringKey(effort.capitalized)).foregroundStyle(.secondary)
-                        }
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .font(.caption)
-                    .frame(minHeight: 34)
-                    .padding(.horizontal, 12)
-                    .background(palette.field, in: Capsule())
-                    .overlay { Capsule().strokeBorder(palette.hairline, lineWidth: 1) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Choose Model")
-                .accessibilityValue(model.modelButtonTitle)
-                .accessibilityIdentifier("composer.models")
+        VStack(spacing: 6) {
+            if model.state == .ready, expandedComposer {
+                modelSelector
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                if !expandedComposer {
-                    composerActions
-                        .buttonStyle(.plain)
-                        .modifier(ChatControlSurface(shape: Circle()))
-                        .padding(.bottom, 2)
+            composerField
+                .opacity(showsEffort ? 0 : 1)
+                .allowsHitTesting(!showsEffort)
+                .accessibilityHidden(showsEffort)
+                .overlay {
+                    if showsEffort { effortTrack }
                 }
-                composerField
-            }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: expandedComposer)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsEffort)
+    }
+
+    private var modelSelector: some View {
+        HStack(spacing: 3) {
+            if showsEffort {
+                Button {
+                    showsEffort = false
+                } label: {
+                    Image(systemName: "chevron.backward").font(.subheadline)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Return to Message")
+            }
+            Button(action: openModels) {
+                HStack(spacing: 7) {
+                    Text(model.modelButtonTitle).fontWeight(.semibold).lineLimit(1)
+                    if let effort = model.displayedReasoningEffort {
+                        Text(reasoningLabel(effort)).foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .font(showsEffort ? .headline : .subheadline)
+                .frame(minHeight: 44)
+                .padding(.horizontal, 10)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Choose Model")
+            .accessibilityValue(model.modelButtonTitle)
+            .accessibilityIdentifier("composer.models")
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var effortTrack: some View {
+        HStack(spacing: 4) {
+            ForEach(model.supportedReasoningEfforts, id: \.self) { effort in
+                let selected = model.displayedReasoningEffort == effort
+                Button {
+                    model.chooseModel(model.preferredModel, effort: effort)
+                } label: {
+                    VStack(spacing: 5) {
+                        Circle().fill(selected ? palette.accent : Color.secondary.opacity(0.45))
+                            .frame(width: selected ? 14 : 8, height: 16)
+                        Text(reasoningLabel(effort))
+                            .font(.caption2.weight(selected ? .semibold : .regular))
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                    }
+                    .padding(.horizontal, 2)
+                    .frame(maxWidth: .infinity, minHeight: 51)
+                    .background(selected ? palette.selection : Color.clear, in: Capsule())
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("effort.\(effort)")
+            }
+        }
+        .padding(7)
+        .background(palette.field, in: Capsule())
+        .overlay { Capsule().strokeBorder(palette.hairline, lineWidth: 1).allowsHitTesting(false) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Reasoning Effort")
+    }
+
+    private func reasoningLabel(_ effort: String) -> LocalizedStringKey {
+        switch effort {
+        case "none": "None"
+        case "minimal": "Minimal"
+        case "low": "Low"
+        case "medium": "Medium"
+        case "high": "High"
+        case "xhigh": "Extra High"
+        default: LocalizedStringKey(effort.capitalized)
+        }
     }
 
     private var composerField: some View {
@@ -267,22 +329,32 @@ struct ConversationView: View {
                 .padding(.leading, 14)
             }
             ZStack(alignment: .bottom) {
-                TextField(model.running ? LocalizedStringKey("Guide the active turn") : LocalizedStringKey("Message Codex"),
+                TextField(model.running ? LocalizedStringKey("Guide the active turn") : LocalizedStringKey("Send a message"),
                           text: $model.draft, axis: .vertical)
                     .font(.body)
                     .lineLimit(1...7)
+                    .multilineTextAlignment(expandedComposer || hasDraft ? .leading : .center)
                     .focused($composing)
-                    .padding(.leading, 15)
+                    .padding(.leading, expandedComposer ? 15 : 49)
                     .padding(.trailing, expandedComposer ? 15 : trailingComposerInset)
                     .padding(.top, expandedComposer ? 13 : 9)
-                    .padding(.bottom, expandedComposer ? 49 : 9)
+                    .padding(.bottom, expandedComposer ? 56 : 9)
                     .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                     .accessibilityIdentifier("composer.message")
-                HStack(spacing: 4) {
-                    if expandedComposer { composerActions }
-                    Spacer(minLength: 10)
+                HStack(spacing: 2) {
+                    composerActions
+                    if expandedComposer { permissionsButton }
+                    Spacer(minLength: 4)
+                    if expandedComposer {
+                        usageButton
+                        effortButton
+                    }
                     if model.running { stopButton }
-                    if !model.running || hasDraft { sendButton }
+                    if hasDraft && !dictation.listening {
+                        sendButton
+                    } else if !model.running || dictation.listening {
+                        microphoneButton
+                    }
                 }
                 .padding(.horizontal, 4)
                 .padding(.bottom, expandedComposer ? 2 : 0)
@@ -293,17 +365,18 @@ struct ConversationView: View {
         .padding(3)
         .background {
             if reduceTransparency {
-                RoundedRectangle(cornerRadius: expandedComposer ? 27 : 25).fill(palette.field)
+                RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28).fill(palette.field)
             } else {
-                RoundedRectangle(cornerRadius: expandedComposer ? 27 : 25).fill(.thinMaterial)
+                RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28)
+                    .fill(expandedComposer ? AnyShapeStyle(palette.field) : AnyShapeStyle(.thinMaterial))
             }
         }
         .background {
-            RoundedRectangle(cornerRadius: expandedComposer ? 27 : 25).fill(palette.field.opacity(0.64))
+            RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28).fill(palette.field.opacity(0.64))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: expandedComposer ? 27 : 25)
-                .strokeBorder(palette.hairline, lineWidth: 1)
+            RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28)
+                .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.24 : 0.12), lineWidth: 0.75)
                 .allowsHitTesting(false)
         }
         .shadow(color: scheme == .dark ? .black.opacity(0.21) : .black.opacity(0.07),
@@ -339,6 +412,104 @@ struct ConversationView: View {
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel("Conversation Actions")
+    }
+
+    private var permissionsButton: some View {
+        Button {
+            showsPermissions = true
+        } label: {
+            Image(systemName: "shield")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(scheme == .dark ? Color.yellow : Color.orange)
+                .frame(width: 42, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Execution Permissions")
+        .popover(isPresented: $showsPermissions) {
+            ExecutionPermissionsView(model: model, close: { showsPermissions = false })
+                .presentationDetents([.medium])
+        }
+    }
+
+    private var usageButton: some View {
+        Button {
+            showsUsage = true
+        } label: {
+            ZStack {
+                Circle().stroke(Color.secondary.opacity(0.65), lineWidth: 1.8)
+                if let usage = model.contextFraction {
+                    Circle().trim(from: 0, to: usage)
+                        .stroke(palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+            }
+            .frame(width: 20, height: 20)
+            .frame(width: 41, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Context Usage")
+        .popover(isPresented: $showsUsage) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Context Usage").font(.headline)
+                if let usage = model.contextFraction {
+                    Text(usage, format: .percent.precision(.fractionLength(0)))
+                    ProgressView(value: usage)
+                } else {
+                    Text("The server hasn't reported context usage for this conversation.")
+                        .foregroundStyle(.secondary)
+                }
+                Button("Done") { showsUsage = false }
+                    .frame(minHeight: 44)
+            }
+            .padding(24)
+            .presentationDetents([.medium])
+        }
+    }
+
+    private var effortButton: some View {
+        Button {
+            if model.supportedReasoningEfforts.isEmpty {
+                openModels()
+            } else {
+                showsEffort.toggle()
+            }
+        } label: {
+            Image(systemName: "speedometer").font(.system(size: 20, weight: .medium))
+                .frame(width: 41, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Adjust Reasoning Effort")
+        .accessibilityIdentifier("composer.effort")
+        .disabled(model.state != .ready)
+    }
+
+    private var microphoneButton: some View {
+        Button {
+            if dictation.listening {
+                dictation.stop()
+            } else {
+                composing = true
+                let prefix = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                Task {
+                    await dictation.start(update: { text in
+                        model.draft = prefix.isEmpty ? text : "\(prefix) \(text)"
+                    }, failure: { reason in
+                        model.report(RPCError(code: -1, message: reason))
+                    })
+                }
+            }
+        } label: {
+            Image(systemName: dictation.listening ? "mic.fill" : "mic")
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(dictation.listening ? Color.red : Color.primary)
+                .frame(width: 43, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(dictation.listening ? Text("Stop Dictation") : Text("Dictate Message"))
+        .disabled(model.state != .ready)
+    }
+
+    private func resetComposerControls() {
+        dictation.stop()
+        showsEffort = false
+        showsPermissions = false
+        showsUsage = false
     }
 
     private var stopButton: some View {
@@ -460,4 +631,39 @@ private struct ThreadExport: FileDocument {
 
     init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+private struct ExecutionPermissionsView: View {
+    let model: WorkspaceModel
+    let close: () -> Void
+    @State private var sandbox: String?
+    @State private var approval: String?
+    @State private var loaded = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Execution Permissions").font(.headline)
+                if !loaded {
+                    ProgressView()
+                } else if sandbox == nil, approval == nil {
+                    Text("The server hasn't reported permissions for this workspace.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    if let sandbox { LabeledContent("Sandbox", value: sandbox) }
+                    if let approval { LabeledContent("Approval", value: approval) }
+                }
+                Button("Done", action: close).frame(minHeight: 44)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(24)
+        }
+        .task {
+            if let permissions = try? await model.executionPermissions() {
+                sandbox = permissions.sandbox
+                approval = permissions.approval
+            }
+            loaded = true
+        }
+    }
 }

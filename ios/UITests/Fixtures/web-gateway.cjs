@@ -14,7 +14,7 @@ const turns = [{
 }];
 const models = ['a', 'b'].map((suffix, index) => ({
   id: 'go:model-' + suffix, model: 'go:model-' + suffix, displayName: 'Model ' + suffix.toUpperCase(),
-  isDefault: index === 0, defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],
+  isDefault: index === 0, defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low', 'medium', 'high'].map(reasoningEffort => ({ reasoningEffort })),
 }));
 
 const http = createServer((request, response) => {
@@ -73,7 +73,12 @@ server.on('connection', socket => {
       event('status', { busy: true, turnId: 'turn-2' });
       event('user_message', { text: payload.text });
       event('text_delta', { text: 'Selected model: ' + (payload.turn?.model || 'default') });
+      event('text_delta', { text: '\n\nReasoning: ' + (payload.turn?.effort || 'default') });
+      event('usage', { tokenUsage: { last: { totalTokens: 2400 }, modelContextWindow: 16000 } });
       event('status', { busy: false });
+      break;
+    case 'session-settings:read':
+      send({ effective: { sandboxPolicy: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } });
       break;
     default:
       socket.send('43' + ack + JSON.stringify([{ ok: false, error: 'Unexpected fixture event: ' + method }]));

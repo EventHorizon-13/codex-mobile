@@ -1,3 +1,4 @@
+import AVFoundation
 import CodexProtocol
 import SwiftUI
 
@@ -23,6 +24,7 @@ struct WorkspaceView: View {
     @State private var renaming: ThreadSummary?
     @State private var name = ""
     @State private var attemptedRestore = false
+    @State private var speaker = AVSpeechSynthesizer()
 
     private var archived: Bool { filter == .archive }
     private var rootHistory: Bool { filter == .cli && model.usesWebGateway }
@@ -81,6 +83,7 @@ struct WorkspaceView: View {
             }
         }
         .onChange(of: model.server?.id) { lastServer = $0?.uuidString ?? "" }
+        .onChange(of: model.selected?.id) { _ in speaker.stopSpeaking(at: .immediate) }
         .alert("Rename Conversation", isPresented: Binding(
             get: { renaming != nil }, set: { if !$0 { renaming = nil } }
         )) {
@@ -128,7 +131,7 @@ struct WorkspaceView: View {
                     Text("Codex Mobile").font(.system(.headline, design: .default).weight(.semibold)).lineLimit(1)
                 }
                 if let context = conversationContext {
-                    Text(context).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(context).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -136,12 +139,21 @@ struct WorkspaceView: View {
             .accessibilityAddTraits(.isHeader)
 
             HStack(spacing: 2) {
-                Button { model.newConversation() } label: {
-                    Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .medium))
-                        .frame(width: 40, height: 44)
+                if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
+                    Button { toggleReadAloud(response.text) } label: {
+                        Image(systemName: "waveform").font(.system(size: 17, weight: .medium))
+                            .frame(width: 42, height: 44)
+                    }
+                    .accessibilityLabel("Read Latest Response Aloud")
+                } else {
+                    Button { model.newConversation() } label: {
+                        Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .medium))
+                            .frame(width: 42, height: 44)
+                    }
+                    .accessibilityLabel("New Conversation")
                 }
-                .accessibilityLabel("New Conversation")
                 Menu {
+                    Button { model.newConversation() } label: { Label("New Conversation", systemImage: "square.and.pencil") }
                     Button { destination = .models } label: { Label("Choose Model", systemImage: "slider.horizontal.3") }
                     Button { destination = .projects } label: { Label("Projects", systemImage: "folder") }
                     if model.webWorkspaceForTools != nil, model.usesWebGateway {
@@ -177,6 +189,15 @@ struct WorkspaceView: View {
         let pieces = [model.server?.name, project.isEmpty ? nil : (project as NSString).lastPathComponent]
             .compactMap { $0 }.filter { !$0.isEmpty }
         return pieces.isEmpty ? nil : pieces.joined(separator: " · ")
+    }
+
+    private func toggleReadAloud(_ text: String) {
+        if speaker.isSpeaking {
+            speaker.stopSpeaking(at: .immediate)
+        } else {
+            speaker.usesApplicationAudioSession = false
+            speaker.speak(AVSpeechUtterance(string: text))
+        }
     }
 
     private var sidebar: some View {
@@ -435,7 +456,7 @@ struct WorkspaceView: View {
 
 struct ChatPalette {
     let scheme: ColorScheme
-    @MainActor var canvas: Color { scheme == .dark ? Color(red: 0.035, green: 0.038, blue: 0.043) : Color.white }
+    @MainActor var canvas: Color { scheme == .dark ? Color(red: 0.013, green: 0.016, blue: 0.021) : Color.white }
     @MainActor var sidebar: Color {
         scheme == .dark ? Color(red: 0.065, green: 0.069, blue: 0.079) : Color(red: 0.97, green: 0.972, blue: 0.977)
     }
@@ -447,7 +468,10 @@ struct ChatPalette {
     @MainActor var hairline: Color { Color.primary.opacity(scheme == .dark ? 0.12 : 0.085) }
     @MainActor var selection: Color { accent.opacity(scheme == .dark ? 0.16 : 0.08) }
     @MainActor var userBubble: Color {
-        scheme == .dark ? Color(red: 0.115, green: 0.19, blue: 0.28) : Color(red: 0.92, green: 0.95, blue: 0.99)
+        scheme == .dark ? Color(red: 0.039, green: 0.17, blue: 0.25) : Color(red: 0.92, green: 0.95, blue: 0.99)
+    }
+    @MainActor var userText: Color {
+        scheme == .dark ? Color(red: 0.71, green: 0.86, blue: 0.96) : Color(red: 0.11, green: 0.23, blue: 0.4)
     }
 }
 

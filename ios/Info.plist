@@ -47,6 +47,10 @@
 	</dict>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock Codex Mobile with Face ID.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dictate a Codex message with your microphone.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Transcribe your voice into the message field on this device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to your self-hosted Codex server on the local network.</string>
 	<key>UIApplicationSceneManifest</key>

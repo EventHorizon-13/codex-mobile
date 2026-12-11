@@ -42,6 +42,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var nextThreadCursor: String?
     @Published private(set) var nextTurnCursor: String?
     @Published private(set) var notification: String?
+    @Published private(set) var contextFraction: Double?
     @Published private(set) var pinned: Set<String> = []
     @Published private(set) var availableModels: [JSONValue] = []
     @Published private(set) var gatewayWorkspaces: [String] = []
@@ -214,6 +215,30 @@ final class WorkspaceModel: ObservableObject {
 
     var displayedReasoningEffort: String? {
         reasoningEffort ?? selectedCatalogModel?["defaultReasoningEffort"].string
+    }
+
+    var supportedReasoningEfforts: [String] {
+        selectedCatalogModel?["supportedReasoningEfforts"].array.compactMap { $0["reasoningEffort"].string } ?? []
+    }
+
+    func executionPermissions() async throws -> (sandbox: String?, approval: String?) {
+        var params: [String: JSONValue] = [:]
+        let cwd = selected?.directory ?? workspacePath
+        if !cwd.isEmpty { params["cwd"] = .string(cwd) }
+        if usesWebGateway {
+            let effective = try await web.event("session-settings:read", params)["effective"]
+            return (effective["sandboxPolicy"]["type"].string ?? effective["sandboxPolicy"].string,
+                    effective["approvalPolicy"].string)
+        }
+        params["includeLayers"] = .bool(false)
+        let config = try await rpc("config/read", params)["config"]
+        return (config["sandbox_mode"].string, config["approval_policy"].string)
+    }
+
+    private func updateContextUsage(_ tokenUsage: JSONValue) {
+        guard let used = tokenUsage["last"]["totalTokens"].integer,
+              let window = tokenUsage["modelContextWindow"].integer, used >= 0, window > 0 else { return }
+        contextFraction = min(Double(used) / Double(window), 1)
     }
 
     func chooseModel(_ id: String?, effort: String? = nil) {
@@ -591,6 +616,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     private func replaceTranscript() {
+        contextFraction = nil
         refreshTask?.cancel()
         refreshTask = nil
         webInstance = nil
@@ -652,6 +678,8 @@ final class WorkspaceModel: ObservableObject {
             loadingThread = false
         }
         switch method {
+        case "thread/tokenUsage/updated":
+            if let usage = params["tokenUsage"] { updateContextUsage(usage) }
         case "turn/started", "turn/completed":
             if let turn = params["turn"] { updateTurn(turn) }
         case "thread/status/changed":
@@ -849,6 +877,8 @@ final class WorkspaceModel: ObservableObject {
         let seq = envelope["seq"].integer ?? 0
         let id = "web:\(envelope["epoch"].string ?? "live"):\(seq)"
         switch type {
+        case "usage":
+            updateContextUsage(payload["tokenUsage"])
         case "init":
             if let instance { webInstance = instance }
             if let threadID { adoptWebThread(threadID, title: draft) }

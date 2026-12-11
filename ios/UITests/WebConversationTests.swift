@@ -43,6 +43,8 @@ final class WebConversationTests: XCTestCase {
         if !older.isHittable { app.scrollViews.firstMatch.swipeDown() }
         XCTAssertTrue(older.waitForExistence(timeout: 8), app.debugDescription)
 
+        let composer = app.descendants(matching: .any)["composer.message"].firstMatch
+        composer.tap()
         let models = app.buttons["composer.models"]
         XCTAssertTrue(models.waitForExistence(timeout: 5))
         models.tap()
@@ -51,13 +53,21 @@ final class WebConversationTests: XCTestCase {
         capture("03-model-picker")
         secondModel.tap()
         app.buttons["Done"].tap()
-        let composer = app.descendants(matching: .any)["composer.message"].firstMatch
         composer.tap()
         composer.typeText("Use the selected model")
         capture("04-expanded-composer")
+        let effort = app.buttons["composer.effort"]
+        effort.tap()
+        let high = app.buttons["effort.high"]
+        XCTAssertTrue(high.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        high.tap()
+        app.buttons["Return to Message"].tap()
+        XCTAssertTrue(effort.waitForExistence(timeout: 5))
         app.buttons["composer.send"].tap()
         XCTAssertTrue(app.staticTexts["Selected model: go:model-b"].waitForExistence(timeout: 10), app.debugDescription)
 
+        XCTAssertTrue(app.staticTexts["Reasoning: high"].waitForExistence(timeout: 5))
         history.tap()
         let settings = app.buttons["settings.menu"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
@@ -76,8 +86,19 @@ final class WebConversationTests: XCTestCase {
         capture("06-dark-history")
         closeHistory.tap()
         composer.tap()
-        composer.typeText("Review the changes")
+        XCTAssertTrue(app.buttons["Dictate Message"].isHittable)
         capture("07-dark-expanded-composer")
+        effort.tap()
+        XCTAssertTrue(high.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        capture("08-dark-reasoning-control")
+        app.buttons["Return to Message"].tap()
+        app.buttons["Context Usage"].tap()
+        XCTAssertTrue(app.staticTexts["15%"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        composer.tap()
+        app.buttons["Execution Permissions"].tap()
+        XCTAssertTrue(app.staticTexts["workspaceWrite"].waitForExistence(timeout: 5))
     }
 
     @MainActor
