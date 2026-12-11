@@ -56,9 +56,34 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build
           mkdir -p ios/DerivedData/Payload
           cp -R ios/DerivedData/Build/Products/Release-iphoneos/CodexMobile.app ios/DerivedData/Payload/
-          (cd ios/DerivedData && zip -qry CodexMobile-unsigned.ipa Payload)
+      - name: Verify archive contents and prepare both signing variants
+        working-directory: ios/DerivedData
+        run: |
+          app=Payload/CodexMobile.app
+          plist="$app/Info.plist"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$plist")" = iPhoneOS
+          test -x "$app/$executable"
+          test "$(xcrun lipo -archs "$app/$executable")" = arm64
+          xcrun vtool -show-build "$app/$executable"
+          printf 'Executable size in bytes: %s\n' "$(stat -f '%z' "$app/$executable")"
+
+          zip -X -qry CodexMobile-unsigned.ipa Payload
+          unzip -tq CodexMobile-unsigned.ipa
+          unzip -l CodexMobile-unsigned.ipa
+
+          codesign --force --sign - --timestamp=none "$app"
+          codesign --verify --strict --verbose=2 "$app"
+          zip -X -qry CodexMobile-adhoc.ipa Payload
+          unzip -tq CodexMobile-adhoc.ipa
+          ls -lh CodexMobile-unsigned.ipa CodexMobile-adhoc.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: CodexMobile-unsigned
           path: ios/DerivedData/CodexMobile-unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CodexMobile-adhoc
+          path: ios/DerivedData/CodexMobile-adhoc.ipa
           if-no-files-found: error
