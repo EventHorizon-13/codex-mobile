@@ -254,6 +254,7 @@ struct ConversationView: View {
             .accessibilityIdentifier("composer.models")
         }
         .buttonStyle(.plain)
+        .background(.regularMaterial, in: Capsule())
     }
 
     private var effortTrack: some View {

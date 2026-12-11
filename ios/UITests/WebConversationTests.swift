@@ -55,12 +55,17 @@ final class WebConversationTests: XCTestCase {
         app.buttons["Done"].tap()
         composer.tap()
         composer.typeText("Use the selected model")
+        let keyboardIntroduction = app.buttons["Continue"]
+        if keyboardIntroduction.waitForExistence(timeout: 2) {
+            keyboardIntroduction.tap()
+        }
         capture("04-expanded-composer")
         let effort = app.buttons["composer.effort"]
         effort.tap()
         let high = app.buttons["effort.high"]
         XCTAssertTrue(high.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
+        capture("04a-reasoning-control")
         high.tap()
         app.buttons["Return to Message"].tap()
         XCTAssertTrue(effort.waitForExistence(timeout: 5))
@@ -72,10 +77,10 @@ final class WebConversationTests: XCTestCase {
         let settings = app.buttons["settings.open"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5), app.debugDescription)
         settings.tap()
-        let theme = app.buttons["settings.theme"]
+        let theme = app.descendants(matching: .any)["settings.theme"].firstMatch
         XCTAssertTrue(theme.waitForExistence(timeout: 5))
         theme.tap()
-        app.buttons["theme.dark"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "theme.dark", "Dark")).firstMatch.tap()
         app.buttons["Done"].tap()
 
         XCTAssertTrue(app.staticTexts["Selected model: go:model-b"].waitForExistence(timeout: 5))
