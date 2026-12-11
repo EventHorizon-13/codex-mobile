@@ -213,6 +213,7 @@ struct WorkspaceView: View {
                     }
                     .buttonStyle(.plain)
                     route("Projects", "folder", .projects)
+                    route("MCP & Skills", "puzzlepiece.extension", .extensions)
                     if model.usesWebGateway, model.webWorkspaceForTools != nil {
                         route("Files & Changes", "folder.badge.gearshape", .workspace)
                     }
@@ -287,17 +288,14 @@ struct WorkspaceView: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            Menu {
-                Button { show(.models) } label: { Label("Models", systemImage: "slider.horizontal.3") }
-                Button { show(.extensions) } label: { Label("MCP & Skills", systemImage: "puzzlepiece.extension") }
-                Button { show(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-                    .accessibilityIdentifier("settings.open")
-            } label: {
+            Button { show(.settings) } label: {
                 Image(systemName: "gearshape").frame(width: 44, height: 44)
                     .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("Settings")
-            .accessibilityIdentifier("settings.menu")
+            .accessibilityIdentifier("settings.open")
         }
         .padding(.horizontal, 17)
         .padding(.vertical, 8)

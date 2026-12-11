@@ -256,32 +256,44 @@ struct ConversationView: View {
     }
 
     private var effortTrack: some View {
-        HStack(spacing: 4) {
-            ForEach(model.supportedReasoningEfforts, id: \.self) { effort in
-                let selected = model.displayedReasoningEffort == effort
-                Button {
-                    model.chooseModel(model.preferredModel, effort: effort)
-                } label: {
-                    VStack(spacing: 5) {
-                        Circle().fill(selected ? palette.accent : Color.secondary.opacity(0.45))
-                            .frame(width: selected ? 14 : 8, height: 16)
-                        Text(reasoningLabel(effort))
-                            .font(.caption2.weight(selected ? .semibold : .regular))
-                            .lineLimit(1).minimumScaleFactor(0.65)
+        GeometryReader { geometry in
+            let efforts = model.supportedReasoningEfforts
+            HStack(spacing: 4) {
+                ForEach(efforts, id: \.self) { effort in
+                    let selected = model.displayedReasoningEffort == effort
+                    Button {
+                        model.chooseModel(model.preferredModel, effort: effort)
+                    } label: {
+                        VStack(spacing: 5) {
+                            Circle().fill(selected ? palette.accent : Color.secondary.opacity(0.45))
+                                .frame(width: selected ? 14 : 8, height: selected ? 14 : 8)
+                                .frame(height: 16)
+                            Text(reasoningLabel(effort))
+                                .font(.caption2.weight(selected ? .semibold : .regular))
+                                .lineLimit(1).minimumScaleFactor(0.65)
+                        }
+                        .padding(.horizontal, 2)
+                        .frame(maxWidth: .infinity, minHeight: 51)
+                        .background(selected ? palette.selection : Color.clear, in: Capsule())
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 2)
-                    .frame(maxWidth: .infinity, minHeight: 51)
-                    .background(selected ? palette.selection : Color.clear, in: Capsule())
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("effort.\(effort)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("effort.\(effort)")
             }
+            .padding(7)
+            .background(palette.field, in: Capsule())
+            .overlay { Capsule().strokeBorder(palette.hairline, lineWidth: 1).allowsHitTesting(false) }
+            .simultaneousGesture(DragGesture().onChanged { drag in
+                guard !efforts.isEmpty, geometry.size.width > 14 else { return }
+                let fraction = (drag.location.x - 7) / (geometry.size.width - 14)
+                let index = Int(min(max(fraction, 0), 1) * CGFloat(efforts.count))
+                let effort = efforts[min(index, efforts.count - 1)]
+                if effort != model.displayedReasoningEffort { model.chooseModel(model.preferredModel, effort: effort) }
+            })
         }
-        .padding(7)
-        .background(palette.field, in: Capsule())
-        .overlay { Capsule().strokeBorder(palette.hairline, lineWidth: 1).allowsHitTesting(false) }
+        .frame(height: 65)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reasoning Effort")
     }
@@ -525,7 +537,10 @@ struct ConversationView: View {
     }
 
     private var sendButton: some View {
-        Button { Task { await model.send() } } label: {
+        Button {
+            composing = false
+            Task { await model.send() }
+        } label: {
             Image(systemName: "arrow.up").font(.system(size: 17, weight: .semibold))
                 .frame(width: 34, height: 34)
                 .foregroundStyle(hasDraft ? Color(uiColor: .systemBackground) : Color.secondary)

@@ -69,10 +69,9 @@ final class WebConversationTests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["Reasoning: high"].waitForExistence(timeout: 5))
         history.tap()
-        let settings = app.buttons["settings.menu"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        let settings = app.buttons["settings.open"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), app.debugDescription)
         settings.tap()
-        app.buttons["settings.open"].tap()
         let theme = app.buttons["settings.theme"]
         XCTAssertTrue(theme.waitForExistence(timeout: 5))
         theme.tap()
