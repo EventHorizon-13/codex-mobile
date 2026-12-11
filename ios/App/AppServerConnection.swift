@@ -52,7 +52,7 @@ final class AppServerConnection {
         }
         let info = try await call("initialize", [
             "clientInfo": .object(["name": .string("codex_mobile_ios"), "title": .string("Codex Mobile"),
-                                  "version": .string("0.5.1")])
+                                  "version": .string("0.5.2")])
         ])
         try await send(RPCMessage(method: "initialized", params: [:]), on: socket)
         return info

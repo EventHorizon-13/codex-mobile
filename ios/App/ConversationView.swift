@@ -37,7 +37,6 @@ struct ConversationView: View {
     let openServers: () -> Void
     let openModels: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
     @AppStorage("theme") private var theme = "system"
@@ -69,7 +68,7 @@ struct ConversationView: View {
                         transcript
                     }
                 }
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                    .chatBar(edge: .bottom) {
                         VStack(spacing: 8) {
                             if let notice = model.notification { noticeBar(notice) }
                             if !model.approvals.isEmpty { approvalMenu }
@@ -204,18 +203,18 @@ struct ConversationView: View {
     }
 
     private var composer: some View {
-        VStack(spacing: 6) {
-            if model.state == .ready, expandedComposer || showsEffort {
-                modelSelector
-            }
-            ZStack(alignment: .bottom) {
-                composerField
-                if showsEffort {
-                    Rectangle().fill(palette.canvas).accessibilityHidden(true)
-                    effortTrack
+        ChatGlassGroup(spacing: 5) {
+            VStack(spacing: 7) {
+                if model.state == .ready, expandedComposer || showsEffort {
+                    modelSelector
                 }
+                ZStack(alignment: .bottom) {
+                    composerField
+                        .opacity(showsEffort ? 0 : 1)
+                    if showsEffort { effortTrack }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: expandedComposer)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsEffort)
@@ -254,7 +253,7 @@ struct ConversationView: View {
             .accessibilityIdentifier("composer.models")
         }
         .buttonStyle(.plain)
-        .background(.regularMaterial, in: Capsule())
+        .modifier(ChatControlSurface(shape: Capsule()))
     }
 
     private var effortTrack: some View {
@@ -285,8 +284,7 @@ struct ConversationView: View {
                 }
             }
             .padding(7)
-            .background(palette.field, in: Capsule())
-            .overlay { Capsule().strokeBorder(palette.hairline, lineWidth: 1).allowsHitTesting(false) }
+            .modifier(ChatControlSurface(shape: Capsule()))
             .simultaneousGesture(DragGesture().onChanged { drag in
                 guard !efforts.isEmpty, geometry.size.width > 14 else { return }
                 let fraction = (drag.location.x - 7) / (geometry.size.width - 14)
@@ -378,24 +376,7 @@ struct ConversationView: View {
         }
         .buttonStyle(.plain)
         .padding(3)
-        .background {
-            if reduceTransparency {
-                RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28).fill(palette.field)
-            } else {
-                RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28)
-                    .fill(expandedComposer ? AnyShapeStyle(palette.field) : AnyShapeStyle(.thinMaterial))
-            }
-        }
-        .background {
-            RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28).fill(palette.field.opacity(0.64))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28)
-                .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.24 : 0.12), lineWidth: 0.75)
-                .allowsHitTesting(false)
-        }
-        .shadow(color: scheme == .dark ? .black.opacity(0.21) : .black.opacity(0.07),
-                radius: 12, x: 0, y: 5)
+        .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: expandedComposer ? 26 : 28)))
     }
 
     private var expandedComposer: Bool { composing || model.draft.contains("\n") }

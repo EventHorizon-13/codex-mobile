@@ -100,11 +100,26 @@ struct WorkspaceView: View {
     private var conversation: some View {
         ConversationView(model: model, openServers: { destination = .servers },
                          openModels: { destination = .models })
-            .safeAreaInset(edge: .top, spacing: 0) { conversationHeader }
+            .chatBar(edge: .top) { conversationHeader }
             .toolbar(.hidden, for: .navigationBar)
     }
 
     private var conversationHeader: some View {
+        ChatGlassGroup(spacing: 8) { headerControls }
+            .padding(.horizontal, 16)
+            .padding(.top, 3)
+            .padding(.bottom, 8)
+            .background(alignment: .top) {
+                if #unavailable(iOS 26) {
+                    LinearGradient(colors: [palette.canvas, palette.canvas.opacity(0.85), .clear],
+                                   startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    private var headerControls: some View {
         HStack(spacing: 12) {
             if horizontal != .regular {
                 Button { setSidebar(true) } label: {
@@ -168,19 +183,6 @@ struct WorkspaceView: View {
             .padding(.horizontal, 2)
             .buttonStyle(.plain)
             .modifier(ChatControlSurface(shape: Capsule()))
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 5)
-        .padding(.bottom, 8)
-        .background(alignment: .top) {
-            VStack(spacing: 0) {
-                palette.canvas
-                LinearGradient(colors: [palette.canvas, palette.canvas.opacity(0)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 11)
-            }
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
         }
     }
 
@@ -483,10 +485,34 @@ struct ChatControlSurface<Outline: Shape>: ViewModifier {
         if opaque {
             content.background(palette.field, in: shape)
         } else if #available(iOS 26, *) {
-            content.glassEffect(.regular.tint(palette.field.opacity(0.18)).interactive(), in: shape)
+            content.glassEffect(.regular.interactive(), in: shape)
         } else {
             content.background(.regularMaterial, in: shape)
                 .overlay { shape.stroke(palette.hairline, lineWidth: 0.75).allowsHitTesting(false) }
+        }
+    }
+}
+
+struct ChatGlassGroup<Controls: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let controls: () -> Controls
+
+    var body: some View {
+        if #available(iOS 26, *) {
+            GlassEffectContainer(spacing: spacing, content: controls)
+        } else {
+            controls()
+        }
+    }
+}
+
+extension View {
+    @MainActor @ViewBuilder
+    func chatBar<Bar: View>(edge: VerticalEdge, @ViewBuilder content: () -> Bar) -> some View {
+        if #available(iOS 26, *) {
+            safeAreaBar(edge: edge, spacing: 0, content: content)
+        } else {
+            safeAreaInset(edge: edge, spacing: 0, content: content)
         }
     }
 }
