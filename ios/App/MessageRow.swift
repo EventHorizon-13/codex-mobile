@@ -4,8 +4,10 @@ import SwiftUI
 
 struct MessageRow: View {
     let item: TranscriptItem
+    let readAloud: (String) -> Void
     var isStreaming = false
     @State private var wrapCode = true
+    @State private var copied = false
     @State private var preview: RichPreviewRequest?
     @Environment(\.colorScheme) private var scheme
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
@@ -28,19 +30,33 @@ struct MessageRow: View {
                 richText(item.text)
                 if !item.text.isEmpty, !isStreaming {
                     HStack(spacing: 1) {
-                        Button { UIPasteboard.general.string = item.text } label: {
-                            Image(systemName: "doc.on.doc").frame(width: 37, height: 38)
+                        Button {
+                            UIPasteboard.general.string = item.text
+                            copied = true
+                        } label: {
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .task(id: copied) {
+                            guard copied else { return }
+                            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+                            copied = false
                         }
                         .accessibilityLabel("Copy Response")
+                        Button { readAloud(item.text) } label: {
+                            Image(systemName: "speaker.wave.2").frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Read Aloud")
                         ShareLink(item: item.text) {
-                            Image(systemName: "square.and.arrow.up").frame(width: 37, height: 38)
+                            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
                         }
                         .accessibilityLabel("Share Response")
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .buttonStyle(.plain)
-                    .padding(.leading, -7)
+                    .padding(.leading, -12)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -85,7 +101,7 @@ struct MessageRow: View {
 
     private func richText(_ message: String) -> some View {
         let blocks = ConversationMarkdown.blocks(message)
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 15) {
             ForEach(blocks.indices, id: \.self) { index in
                 switch blocks[index] {
                 case .paragraph(let text):
@@ -129,7 +145,8 @@ struct MessageRow: View {
         let formulas = ConversationMarkdown.inlineMath(text)
         return VStack(alignment: .leading, spacing: 6) {
             Text(styled)
-                .lineSpacing(3.5)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .environment(\.openURL, OpenURLAction { url in
                     ["https", "http", "mailto"].contains(url.scheme ?? "") ? .systemAction : .discarded
@@ -149,8 +166,8 @@ struct MessageRow: View {
     private func code(_ text: String, language: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(language.isEmpty ? "Code" : language)
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(language.isEmpty ? String(localized: "Plain text") : language)
+                    .font(.subheadline.weight(.semibold)).lineLimit(1)
                 Spacer()
                 if let kind = RichPreviewRequest.Kind(language: language) {
                     Button {
@@ -172,7 +189,6 @@ struct MessageRow: View {
                 }
                 .accessibilityLabel("Copy Code")
             }
-            Rectangle().fill(palette.hairline).frame(height: 1)
             if wrapCode {
                 HighlightedSourceView(text: text, language: language)
             } else {
@@ -181,10 +197,10 @@ struct MessageRow: View {
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.bottom, 12)
+        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 17)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.field, in: RoundedRectangle(cornerRadius: 15))
-        .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(palette.hairline, lineWidth: 1) }
+        .background(palette.field, in: RoundedRectangle(cornerRadius: 21))
+        .buttonStyle(.plain)
     }
 }
 

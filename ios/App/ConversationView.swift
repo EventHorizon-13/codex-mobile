@@ -51,16 +51,14 @@ struct ConversationView: View {
     @State private var exportFormat = "markdown"
     @StateObject private var dictation = ChatDictation()
     @State private var showsEffort = false
+    @Namespace private var effortHighlight
     @State private var showsPermissions = false
     @State private var showsUsage = false
 
     var body: some View {
         Group {
             if model.state == .offline && model.selected == nil {
-                empty(symbol: "point.3.connected.trianglepath.dotted", title: "Connect to Codex",
-                      message: model.notification ?? "Choose a server to open your conversations.") {
-                    Button("Manage Servers", action: openServers).buttonStyle(.borderedProminent)
-                }
+                connectionWelcome
             } else {
                 Group {
                     if model.items.isEmpty, model.selected == nil, !model.loadingThread, model.state == .ready {
@@ -81,8 +79,8 @@ struct ConversationView: View {
                             }
                         }
                         .frame(maxWidth: 780)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 7)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
                     }
             }
         }
@@ -91,6 +89,12 @@ struct ConversationView: View {
             (chatBackground ?? palette.canvas).ignoresSafeArea()
         }
         .onChange(of: model.selected?.id) { _ in resetComposerControls() }
+        .onChange(of: composing) { focused in
+            if !focused { dictation.stop() }
+        }
+        .onChange(of: model.state) { state in
+            if state != .ready { resetComposerControls() }
+        }
         .onDisappear(perform: resetComposerControls)
         .sheet(item: $approval) { request in approvalSheet(request) }
         .task(id: photo) {
@@ -112,14 +116,56 @@ struct ConversationView: View {
         }
     }
 
+    private var connectionWelcome: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            Image(systemName: "terminal")
+                .font(.system(size: 42, weight: .medium))
+                .accessibilityHidden(true)
+            Text("Connect to Codex").font(.title.bold()).accessibilityAddTraits(.isHeader)
+            if let notice = model.notification {
+                Text(notice).foregroundStyle(.secondary).textSelection(.enabled)
+            } else {
+                Text("Connect your server to open your projects and conversations.")
+                    .foregroundStyle(.secondary).frame(maxWidth: 290)
+            }
+            Spacer()
+            Button(action: openServers) {
+                HStack(spacing: 10) {
+                    Text("Manage Servers")
+                    Image(systemName: "arrow.right")
+                }
+                .font(.headline)
+                .foregroundStyle(palette.canvas)
+                .frame(maxWidth: 360, minHeight: 54)
+                .background(Color.primary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(24)
+        .multilineTextAlignment(.center)
+    }
+
     private var emptyConversation: some View {
         VStack(spacing: 10) {
             Spacer()
             Text("What are we working on?")
-                .font(.system(.largeTitle, design: .default).weight(.medium))
-                .tracking(-0.95)
+                .font(.title.weight(.semibold))
+                .tracking(-0.5)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
+            if !composing {
+                Button(action: openModels) {
+                    HStack(spacing: 6) {
+                        Text(model.modelButtonTitle).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Choose Model")
+            }
             Spacer()
             Spacer().frame(maxHeight: 44)
         }
@@ -130,7 +176,7 @@ struct ConversationView: View {
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: compact ? 16 : 25) {
+                LazyVStack(alignment: .leading, spacing: compact ? 16 : 29) {
                     if model.items.isEmpty {
                         if model.loadingThread || model.state == .connecting || model.state == .reconnecting {
                             ProgressView(model.state == .reconnecting ? "Reconnecting…" : "Loading…")
@@ -166,14 +212,14 @@ struct ConversationView: View {
                         .id(cursor)
                     }
                     ForEach(model.items) { item in
-                        MessageRow(item: item, isStreaming: model.running && model.items.last?.id == item.id)
+                        MessageRow(item: item, readAloud: readAloud, isStreaming: model.running && model.items.last?.id == item.id)
                     }
                     Color.clear.frame(height: 1).id("transcript-bottom")
                         .onAppear { pinnedBottom = true }
                         .onDisappear { pinnedBottom = false }
                 }
                 .frame(maxWidth: 750)
-                .padding(.horizontal, 19)
+                .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
             }
@@ -209,28 +255,20 @@ struct ConversationView: View {
                 if model.state == .ready, showsEffort {
                     modelSelector
                 }
-                ZStack(alignment: .bottom) {
-                    composerField
-                        .opacity(showsEffort ? 0 : 1)
-                    if showsEffort { effortTrack }
-                }
-                .fixedSize(horizontal: false, vertical: true)
+                composerField
+                    .frame(height: showsEffort ? 68 : nil, alignment: .bottom)
+                    .opacity(showsEffort ? 0 : 1)
+                    .allowsHitTesting(!showsEffort)
+                    .accessibilityHidden(showsEffort)
+                    .overlay { if showsEffort { effortTrack } }
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: expandedComposer)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsEffort)
     }
 
     private var modelSelector: some View {
-        HStack(spacing: 3) {
-            if showsEffort {
-                Button {
-                    showsEffort = false
-                } label: {
-                    Image(systemName: "chevron.backward").font(.subheadline)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("Return to Message")
-            }
+        HStack(spacing: 4) {
             Button {
                 showsEffort = false
                 openModels()
@@ -243,7 +281,7 @@ struct ConversationView: View {
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
-                .font(showsEffort ? .headline : .subheadline)
+                .font(.headline)
                 .frame(minHeight: 44)
                 .padding(.horizontal, 10)
                 .contentShape(Rectangle())
@@ -251,9 +289,17 @@ struct ConversationView: View {
             .accessibilityLabel("Choose Model")
             .accessibilityValue(model.modelButtonTitle)
             .accessibilityIdentifier("composer.models")
+            Button {
+                showsEffort = false
+                composing = true
+            } label: {
+                Image(systemName: "checkmark").font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .modifier(ChatControlSurface(shape: Circle()))
+            }
+            .accessibilityLabel("Return to Message")
         }
         .buttonStyle(.plain)
-        .modifier(ChatControlSurface(shape: Capsule()))
     }
 
     private var effortTrack: some View {
@@ -265,24 +311,27 @@ struct ConversationView: View {
                     Button {
                         model.chooseModel(model.preferredModel, effort: effort)
                     } label: {
-                        VStack(spacing: 5) {
-                            Circle().fill(selected ? palette.accent : Color.secondary.opacity(0.45))
-                                .frame(width: selected ? 14 : 8, height: selected ? 14 : 8)
-                                .frame(height: 16)
-                            Text(reasoningLabel(effort))
-                                .font(.caption2.weight(selected ? .semibold : .regular))
-                                .lineLimit(1).minimumScaleFactor(0.65)
+                        ZStack {
+                            if selected {
+                                Capsule().fill(.tint)
+                                    .matchedGeometryEffect(id: "highlight", in: effortHighlight)
+                                Circle().fill(.white).frame(width: 26, height: 26)
+                                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                            } else {
+                                Circle().fill(Color.secondary.opacity(0.55)).frame(width: 10, height: 10)
+                            }
                         }
-                        .padding(.horizontal, 2)
-                        .frame(maxWidth: .infinity, minHeight: 51)
-                        .background(selected ? palette.selection : Color.clear, in: Capsule())
+                        .frame(maxWidth: .infinity, minHeight: 50)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(Text(reasoningLabel(effort)))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("effort.\(effort)")
                 }
             }
+            .animation(reduceMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.85),
+                       value: model.displayedReasoningEffort)
             .padding(7)
             .modifier(ChatControlSurface(shape: Capsule()))
             .simultaneousGesture(DragGesture().onChanged { drag in
@@ -293,7 +342,8 @@ struct ConversationView: View {
                 if effort != model.displayedReasoningEffort { model.chooseModel(model.preferredModel, effort: effort) }
             })
         }
-        .frame(height: 65)
+        .frame(height: 68)
+        .padding(.horizontal, 10)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reasoning Effort")
     }
@@ -340,37 +390,44 @@ struct ConversationView: View {
                 }
                 .padding(.leading, 14)
             }
-            TextField(model.running ? String(localized: "Guide the active turn") : composerPlaceholder,
-                      text: $model.draft, axis: .vertical)
-                .font(.body)
-                .lineLimit(1...7)
-                .focused($composing)
-                .padding(.horizontal, 13)
-                .padding(.top, 13)
-                .padding(.bottom, 7)
-                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
-                .accessibilityIdentifier("composer.message")
-            HStack(spacing: 1) {
-                composerActions
-                permissionsButton
-                Spacer(minLength: 0)
-                usageButton
-                effortButton
-                if !model.running || dictation.listening { microphoneButton }
-                if model.running { stopButton }
-                if hasDraft && !dictation.listening {
-                    sendButton
-                } else if !model.running && !dictation.listening {
-                    readAloudButton
+            ZStack(alignment: .bottom) {
+                TextField(model.running ? String(localized: "Guide the active turn") : (expandedComposer ? String(localized: "Send a message") : composerPlaceholder),
+                          text: $model.draft, axis: .vertical)
+                    .font(.body)
+                    .lineLimit(1...7)
+                    .multilineTextAlignment(expandedComposer || hasDraft ? .leading : .center)
+                    .focused($composing)
+                    .padding(.leading, expandedComposer ? 15 : 49)
+                    .padding(.trailing, expandedComposer ? 15 : trailingComposerInset)
+                    .padding(.top, expandedComposer ? 13 : 9)
+                    .padding(.bottom, expandedComposer ? 56 : 9)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .accessibilityIdentifier("composer.message")
+                HStack(spacing: 2) {
+                    composerActions
+                    if expandedComposer { permissionsButton }
+                    Spacer(minLength: 4)
+                    if expandedComposer {
+                        usageButton
+                        effortButton
+                    }
+                    if model.running { stopButton }
+                    if hasDraft && !dictation.listening {
+                        sendButton
+                    } else if !model.running || dictation.listening {
+                        microphoneButton
+                    }
                 }
+                .accessibilityHidden(showsEffort)
+                .padding(.horizontal, 4)
+                .padding(.bottom, expandedComposer ? 2 : 0)
             }
-            .accessibilityHidden(showsEffort)
-            .padding(.horizontal, 3)
-            .padding(.bottom, 3)
+            .padding(.horizontal, 2)
         }
         .buttonStyle(.plain)
-        .padding(3)
-        .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: 26)))
+        .padding(.horizontal, 2)
+        .padding(.vertical, expandedComposer ? 4 : 1)
+        .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: expandedComposer ? 27 : 24)))
     }
 
     private var composerPlaceholder: String {
@@ -380,28 +437,21 @@ struct ConversationView: View {
         return String(localized: "Send a message")
     }
 
-    private var readAloudButton: some View {
-        let response = model.items.last { $0.kind == "agentMessage" && !$0.text.isEmpty }
-        return Button {
-            if let response { readAloud(response.text) }
-        } label: {
-            Image(systemName: "waveform").font(.system(size: 18, weight: .semibold))
-                .frame(width: 34, height: 34)
-                .foregroundStyle(Color(uiColor: .systemBackground))
-                .background(response == nil ? Color.secondary.opacity(0.45) : Color.primary, in: Circle())
-                .frame(width: 43, height: 44)
-        }
-        .accessibilityLabel("Read Latest Response Aloud")
-        .disabled(response == nil)
-    }
+    private var expandedComposer: Bool { composing || model.draft.contains("\n") }
 
     private var hasDraft: Bool {
         !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
             model.attachment != nil || model.skillMention != nil
     }
 
+    private var trailingComposerInset: CGFloat { model.running && hasDraft ? 90 : 49 }
+
     private var composerActions: some View {
         Menu {
+            Button(action: openModels) {
+                Label("Choose Model", systemImage: "slider.horizontal.3")
+            }
+            .disabled(model.state != .ready)
             PhotosPicker(selection: $photo, matching: .images) {
                 Label("Attach Photo", systemImage: "photo")
             }
@@ -426,9 +476,9 @@ struct ConversationView: View {
         Button {
             showsPermissions = true
         } label: {
-            Image(systemName: "checkmark.shield")
+            Image(systemName: "shield")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(scheme == .dark ? Color.yellow : Color.orange)
                 .frame(width: 42, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Execution Permissions")
@@ -567,7 +617,7 @@ struct ConversationView: View {
             Label("\(model.approvals.count) Pending Approvals", systemImage: "hand.raised")
                 .frame(minHeight: 44)
                 .padding(.horizontal, 14)
-                .background(.regularMaterial, in: Capsule())
+                .modifier(ChatControlSurface(shape: Capsule()))
         }
     }
 
@@ -618,7 +668,7 @@ struct ConversationView: View {
                 .accessibilityLabel("Dismiss Notice")
         }
         .padding(12)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+        .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: 18)))
     }
 
     private func empty<Actions: View>(symbol: String, title: LocalizedStringKey, message: String,
@@ -688,8 +738,6 @@ private struct ExecutionPermissionsView: View {
         }
     }
 }
-
-
 private struct CompactContextPopover: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 16.4, *) {

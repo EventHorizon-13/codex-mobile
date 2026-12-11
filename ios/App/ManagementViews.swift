@@ -294,9 +294,8 @@ struct ModelsView: View {
             Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(.secondary)
             TextField("Search Models", text: $query).textInputAutocapitalization(.never)
         }
-        .padding(.horizontal, 13).frame(minHeight: 41)
-        .background(palette.field, in: RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(palette.hairline, lineWidth: 1) }
+        .padding(.horizontal, 15).frame(minHeight: 44)
+        .modifier(ChatControlSurface(shape: Capsule()))
         .padding(.horizontal, 19).padding(.vertical, 8)
     }
 
@@ -306,15 +305,9 @@ struct ModelsView: View {
             model.chooseModel(value)
         } label: {
             HStack(spacing: 11) {
-                Image(systemName: value == nil ? "gearshape" : "cpu")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(checked ? palette.accent : .secondary)
-                    .frame(width: 32, height: 32)
-                    .background(checked ? palette.selection : palette.field, in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    if value == nil { Text("Server Default").font(.subheadline.weight(.semibold)) }
-                    else { Text(name).font(.subheadline.weight(.semibold)) }
+                    if value == nil { Text("Server Default").font(.body.weight(.medium)) }
+                    else { Text(name).font(.body.weight(checked ? .semibold : .regular)) }
                     if let subtitle {
                         Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -324,7 +317,8 @@ struct ModelsView: View {
                     Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
                 }
             }
-            .padding(.horizontal, 8).padding(.vertical, 7)
+            .padding(.horizontal, 13).padding(.vertical, 9)
+            .frame(minHeight: 52)
             .background(checked ? palette.selection : .clear, in: RoundedRectangle(cornerRadius: 13))
             .contentShape(Rectangle())
         }
@@ -356,10 +350,10 @@ struct ModelsView: View {
             model.chooseModel(model.preferredModel, effort: value)
         } label: {
             Text(value.map { LocalizedStringKey($0.capitalized) } ?? LocalizedStringKey("Default"))
-                .font(.caption.weight(active ? .semibold : .medium))
-                .padding(.horizontal, 13).frame(minHeight: 38)
-                .background(active ? palette.selection : palette.field, in: Capsule())
-                .overlay { Capsule().strokeBorder(active ? palette.accent.opacity(0.34) : palette.hairline, lineWidth: 1) }
+                .font(.subheadline.weight(active ? .semibold : .regular))
+                .padding(.horizontal, 16).frame(minHeight: 44)
+                .foregroundStyle(active ? palette.canvas : Color.primary)
+                .background(active ? Color.primary : palette.field, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])
