@@ -47,7 +47,7 @@ struct ServerManagementView: View {
                             Spacer(minLength: 2)
                             if profile.id == model.server?.id {
                                 StatusDot(connected: model.state == .ready)
-                                Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.tint)
+                                Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.primary)
                             }
                         }
                         .padding(.vertical, 6).contentShape(Rectangle())
@@ -57,7 +57,7 @@ struct ServerManagementView: View {
                     .swipeActions {
                         Button("Remove", role: .destructive) { remove = profile }
                         if profile.accountId == nil {
-                            Button("Edit") { editing = profile; showEditor = true }.tint(.indigo)
+                            Button("Edit") { editing = profile; showEditor = true }.tint(.gray)
                         }
                     }
                     .contextMenu {
@@ -574,7 +574,7 @@ struct ProjectView: View {
                 }
                 Spacer(minLength: 4)
                 if directory == model.workspacePath {
-                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.tint)
+                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.primary)
                 }
             }
             .padding(.vertical, 5).contentShape(Rectangle())
@@ -762,7 +762,7 @@ struct ModelsView: View {
             Spacer()
             Button("Done") { dismiss() }
                 .buttonStyle(.plain).font(.subheadline.weight(.semibold))
-                .foregroundStyle(palette.accent)
+                .foregroundStyle(.primary)
                 .frame(minWidth: 44, minHeight: 44)
         }
         .padding(.horizontal, 20).padding(.top, 9)
@@ -803,7 +803,7 @@ struct ModelsView: View {
                 }
                 Spacer(minLength: 8)
                 if checked {
-                    Image(systemName: "checkmark.circle.fill").font(.headline).foregroundStyle(.tint)
+                    Image(systemName: "checkmark.circle.fill").font(.headline).foregroundStyle(.primary)
                 }
             }
             .padding(.horizontal, 13).padding(.vertical, 9)
@@ -913,7 +913,7 @@ struct ExtensionsView: View {
                                         }
                                     }
                                     Spacer(minLength: 4)
-                                    Image(systemName: "plus").foregroundStyle(.tint)
+                                    Image(systemName: "plus").foregroundStyle(.primary)
                                 }
                                 .padding(.vertical, 6).contentShape(Rectangle())
                             }
@@ -1151,11 +1151,14 @@ struct SettingsView: View {
                     .fill(value.appearance == "black" ? Color.black : ChatTheme.color(value.background) ?? Color(uiColor: .secondarySystemBackground))
                     .frame(height: 38)
                     .overlay {
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle.fill")
-                            .font(.headline).foregroundStyle(ChatTheme.tint(value.accent))
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.headline).foregroundStyle(.primary)
+                                .background(.background, in: Circle())
+                        }
                     }
                     .overlay {
-                        RoundedRectangle(cornerRadius: 12).stroke(selected ? ChatTheme.tint(value.accent) : Color.secondary.opacity(0.3), lineWidth: selected ? 2 : 0.5)
+                        RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.primary : Color.secondary.opacity(0.3), lineWidth: selected ? 2 : 0.5)
                     }
                 Text(name).font(.caption2.weight(.medium)).lineLimit(2).multilineTextAlignment(.center)
             }

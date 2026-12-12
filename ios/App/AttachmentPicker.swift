@@ -40,8 +40,8 @@ struct WorkspaceAttachmentPreview: View {
                         .frame(width: 46, height: 46).clipShape(RoundedRectangle(cornerRadius: 10))
                 } else {
                     Image(systemName: item.document?.mimeType == "application/pdf" ? "doc.richtext" : "doc")
-                        .font(.title3).foregroundStyle(.tint).frame(width: 42, height: 46)
-                        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                        .font(.title3).foregroundStyle(.primary).frame(width: 42, height: 46)
+                        .background(Color.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 10))
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: item.document?.name ?? String(localized: "Photo"))

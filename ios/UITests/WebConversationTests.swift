@@ -8,6 +8,7 @@ final class WebConversationTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--codex-ui-test-gateway"]
         app.launchEnvironment["CODEX_UI_TEST_GATEWAY"] = "1"
+        app.launchArguments += ["-useNativeWorkspace", "YES"]
         app.launch()
         app.buttons["Manage Servers"].tap()
         app.buttons["Add Server"].tap()
@@ -179,6 +180,7 @@ final class VisualReviewTests: XCTestCase {
                                 "--codex-ui-test-gateway", "--codex-visual-review"]
         app.launchEnvironment["CODEX_UI_TEST_GATEWAY"] = "1"
         app.launchEnvironment["CODEX_VISUAL_REVIEW"] = "1"
+        app.launchArguments += ["-useNativeWorkspace", "YES"]
         app.launch()
         return app
     }

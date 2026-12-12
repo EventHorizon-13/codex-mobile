@@ -11,7 +11,7 @@ let package = Package(
         .target(name: "WorkspaceStorage", dependencies: ["CodexProtocol", .target(name: "CSQLite", condition: .when(platforms: [.linux]))],
                 path: "App", exclude: ["AttachmentPicker.swift", "AppServerConnection.swift", "BridgeSettingsView.swift", "ChatDictation.swift", "ChatStyle.swift", "CodexMobileApp.swift",
                     "ConversationView.swift", "ManagementViews.swift", "MessageRow.swift", "ServerProfiles.swift",
-                    "WebGatewayConnection.swift", "WorkspaceModel.swift", "WorkspaceToolsView.swift", "WorkspaceView.swift"],
+                    "WebGatewayConnection.swift", "WebLaunchView.swift", "WorkspaceModel.swift", "WorkspaceToolsView.swift", "WorkspaceView.swift"],
                 sources: ["LocalWorkspaceStore.swift"]),
         .testTarget(name: "WorkspaceStorageTests", dependencies: ["WorkspaceStorage"], path: "StorageTests"),
         .testTarget(name: "CodexProtocolTests", dependencies: ["CodexProtocol"], path: "Tests")

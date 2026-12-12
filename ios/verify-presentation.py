@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 root = Path(__file__).resolve().parent
 source = "\n".join(p.read_text() for p in (root / "App").glob("*.swift"))
 for name in (
+    "web.address", "web.open", "web.native", "native.web",
     "chat.history", "server.done", "chat.options", "composer.actions", "composer.models", "composer.effort", "composer.message", "composer.send",
     "history.load-earlier", "server.address", "settings.theme", "settings.cache", "history.local",
     "queue.open", "composer.enqueue", "composer.export", "workspace.prompts", "theme.presets",

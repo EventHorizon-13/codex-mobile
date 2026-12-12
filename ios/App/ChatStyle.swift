@@ -5,10 +5,9 @@ import SwiftUI
     var canvas: Color { Color(uiColor: .systemBackground) }
     var sidebar: Color { canvas }
     var field: Color { Color(uiColor: .secondarySystemBackground) }
-    var accent: Color { .accentColor }
     var hairline: Color { Color(uiColor: .separator).opacity(0.55) }
     var selection: Color { Color.primary.opacity(scheme == .dark ? 0.12 : 0.065) }
-    var userBubble: Color { scheme == .dark ? Color(red: 0.035, green: 0.19, blue: 0.29) : Color(red: 0.89, green: 0.95, blue: 1.0) }
+    var userBubble: Color { Color(white: scheme == .dark ? 0.14 : 0.94) }
     var userText: Color { .primary }
 }
 
@@ -41,9 +40,9 @@ struct WorkspaceBadge: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 16, weight: .medium))
-            .foregroundStyle(.tint)
+            .foregroundStyle(.primary)
             .frame(width: 34, height: 34)
-            .background(Color.accentColor.opacity(0.11), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Color.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .accessibilityHidden(true)
     }
 }

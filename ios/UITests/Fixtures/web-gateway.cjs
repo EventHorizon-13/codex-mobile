@@ -31,8 +31,44 @@ const models = ['a', 'b'].map((suffix, index) => ({
 }));
 
 const http = createServer((request, response) => {
-  if (request.method === 'POST' && request.url === '/auth/session' &&
+  // Disposable browser fixture for the WebKit shell. No real credentials, external
+  // URLs or model requests. Either both localStorage and the HttpOnly cookie
+  // survive a relaunch, or the user is shown the original sign-in form again.
+  if (request.method === 'GET' && request.url === '/') {
+    const paired = String(request.headers.cookie || '').split('; ').includes('fixture_web=paired');
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    response.end(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+      <style>body{padding:max(40px,env(safe-area-inset-top)) 22px;font:17px system-ui}button,input,a{font:inherit;display:block;margin:16px 0;min-height:44px}article{height:140vh}</style>
+      <title>Web client fixture</title>
+      <form><button>Pair this browser</button></form>
+      <main hidden>
+        <h1>Paired browser</h1>
+        <input aria-label="Draft" placeholder="Draft">
+        <label>Attach document<input aria-label="Attach document" type="file" accept="image/*,application/pdf"></label>
+        <a target="_blank" href="/details">Conversation details</a>
+        <article>History</article><p>End of history</p>
+      </main>
+      <script>
+        if (${paired} && localStorage.getItem('fixture-device') === 'yes') {
+          document.querySelector('form').hidden = true;
+          document.querySelector('main').hidden = false;
+        }
+        document.querySelector('form').onsubmit = async e => {
+          e.preventDefault();
+          const response = await fetch('/auth/session', { method:'POST', headers:{ 'X-Device-Token':'fixture-web-device', 'X-Auth-Token':'test-enrollment' } });
+          if (!response.ok) return;
+          localStorage.setItem('fixture-device','yes');
+          location.reload();
+        };
+      </script></html>`);
+  } else if (request.method === 'GET' && request.url === '/details') {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end('<meta name="viewport" content="width=device-width,initial-scale=1"><h1>Opened same-origin page</h1>');
+  } else if (request.method === 'POST' && request.url === '/auth/session' &&
       (request.headers['x-auth-token'] === 'test-enrollment' || request.headers['x-device-secret'] === 'test-device-secret')) {
+    if (request.headers['x-device-token'] === 'fixture-web-device') {
+      response.setHeader('Set-Cookie', 'fixture_web=paired; HttpOnly; Max-Age=3600; Path=/; SameSite=Strict');
+    }
     response.writeHead(201, { 'content-type': 'application/json' })
       .end(JSON.stringify({ ok: true, sessionToken: 'test-session', deviceSecret: 'test-device-secret' }));
   } else if (request.url === '/healthz') response.end('ok');

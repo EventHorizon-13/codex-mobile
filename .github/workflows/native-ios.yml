@@ -101,6 +101,21 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  web-launch-review:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/native-ios' && startsWith(github.event.head_commit.message, '[ios-web] ')
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare localhost fixture and bundled renderers
+        run: |
+          npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+          bash ios/prepare-previews.sh
+      - name: Verify Web-first launch and session after restart
+        run: bash ios/UITests/visual-review.sh web
+
   unsigned-ipa:
     if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, '[ios-visual] ')
     runs-on: macos-15-intel

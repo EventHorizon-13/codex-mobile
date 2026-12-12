@@ -29,6 +29,14 @@ done
 kill -0 "$pid"
 curl -fsS http://127.0.0.1:49162/healthz > /dev/null
 
+
+if [[ "${1:-}" == web ]]; then
+  xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$phone" \
+    -only-testing:CodexMobileUITests/OnboardingTests/testWebLaunchAndPairedRelaunch \
+    -resultBundlePath "$root/web-launch.xcresult" test-without-building
+  exit 0
+fi
+
 status=0
 capture() {
   local device="$1" group="$2" method="$3"

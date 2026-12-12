@@ -7,12 +7,12 @@ struct CodexMobileApp: App {
     @StateObject private var model = WorkspaceModel()
     @Environment(\.scenePhase) private var phase
     @AppStorage("theme") private var theme = "system"
-    @AppStorage("accent") private var accent = "blue"
     @AppStorage("chatBackground") private var chatBackground = ""
     @AppStorage("appLock") private var appLock = false
     @State private var unlocked = false
     @State private var authenticating = false
     @State private var lockError: String?
+    @State private var suggestedSite: WebSetupLink?
 
     var body: some Scene {
         WindowGroup {
@@ -31,13 +31,16 @@ struct CodexMobileApp: App {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground))
                 } else {
-                    WorkspaceView(model: model)
+                    WebLaunchView(model: model, suggestion: $suggestedSite)
                 }
             }
             .preferredColorScheme(theme == "system" ? nil : theme == "light" ? .light : .dark)
-            .tint(ChatTheme.tint(accent))
-            .accentColor(ChatTheme.tint(accent))
+            .tint(Color.primary)
             .environment(\.chatBackground, theme == "black" ? .black : ChatTheme.color(chatBackground))
+            .onOpenURL { url in
+                // Never start a connection or present a sheet over the app lock.
+                if let candidate = WebSetupLink(url) { suggestedSite = candidate }
+            }
             .onChange(of: phase) { newPhase in
                 model.setForeground(newPhase == .active)
                 if newPhase == .background { unlocked = false }

@@ -6,6 +6,15 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Codex Mobile</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).connect</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>codexmobile</string></array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -48,9 +57,9 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock Codex Mobile with Face ID.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo and attach it to this conversation. It is uploaded only when you tap Send.</string>
+	<string>Attach a photo in native mode or allow the website you opened to use the camera.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Use the microphone to dictate an editable message. Audio stays on this device.</string>
+	<string>Dictate on device in native mode, or allow the website you opened to use the microphone.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Convert speech to text on this device. Your draft is not sent automatically.</string>
 	<key>NSLocalNetworkUsageDescription</key>

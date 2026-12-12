@@ -12,10 +12,12 @@ struct WorkspaceView: View {
 
     @ObservedObject var model: WorkspaceModel
     @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Environment(\.chatBackground) private var chatBackground
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
+    @AppStorage("useNativeWorkspace") private var useNativeWorkspace = false
     @AppStorage("lastCodexServer") private var lastServer = ""
     @State private var destination: Destination?
     @State private var sidebarPresented = false
@@ -59,6 +61,7 @@ struct WorkspaceView: View {
                 phoneWorkspace
             }
         }
+        .tint(Color.primary)
         .sheet(item: $destination) { navigate($0) }
         .task {
             guard !attemptedRestore else { return }
@@ -161,10 +164,7 @@ struct WorkspaceView: View {
         ConversationView(model: model, openServers: { destination = .servers },
                          openModels: { destination = .models }, openProjects: { destination = .projects },
                          openSkills: { destination = .extensions },
-                         openHistory: { if horizontal == .regular { columns = .all } else { setSidebar(true) } },
-                         newChat: startConversation,
-                         openFiles: canOpenWorkspace ? { destination = .workspace } : nil,
-                         openSettings: { destination = .settings }, readAloud: toggleReadAloud)
+                         returnToWeb: { useNativeWorkspace = false }, readAloud: toggleReadAloud)
             .safeAreaInset(edge: .top, spacing: 0) { conversationHeader }
             .environment(\.colorScheme, ChatTheme.contrastingScheme(for: chatBackground) ?? scheme)
             .toolbar(.hidden, for: .navigationBar)
@@ -177,7 +177,7 @@ struct WorkspaceView: View {
                     if horizontal == .regular { columns = columns == .detailOnly ? .all : .detailOnly }
                     else { setSidebar(true) }
                 } label: {
-                    Image(systemName: horizontal == .regular ? "sidebar.left" : "chevron.backward")
+                    Image(systemName: horizontal == .regular ? "sidebar.left" : "line.3.horizontal")
                         .font(.system(size: 19, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
@@ -188,21 +188,13 @@ struct WorkspaceView: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("chat.history")
                 titleMenu
-                HStack(spacing: 6) {
-                    if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
-                        Button { toggleReadAloud(response.text) } label: {
-                            Image(systemName: speaking ? "stop.fill" : "waveform")
-                                .font(.system(size: 18, weight: .medium))
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel(speaking ? Text("Stop Reading") : Text("Read Latest Response Aloud"))
-                    } else {
-                        Button(action: startConversation) {
-                            Image(systemName: "square.and.pencil")
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("New Conversation")
+                HStack(spacing: 4) {
+                    Button(action: startConversation) {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 19, weight: .medium))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
+                    .accessibilityLabel("New Conversation")
                     conversationOptions
                 }
                 .buttonStyle(.plain)
@@ -213,10 +205,17 @@ struct WorkspaceView: View {
         .padding(.top, 3).padding(.bottom, 8)
         .background {
             let background = chatBackground ?? palette.canvas
-            LinearGradient(stops: [.init(color: background, location: 0),
-                                   .init(color: background.opacity(0.94), location: 0.75),
-                                   .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .top).allowsHitTesting(false)
+            if reduceTransparency {
+                background.ignoresSafeArea(edges: .top).allowsHitTesting(false)
+            } else {
+                // Leave real scrolling content behind the glass buttons. Soften
+                // the title alone, not the whole width of the navigation bar.
+                LinearGradient(stops: [.init(color: background, location: 0),
+                                       .init(color: background.opacity(0.72), location: 0.40),
+                                       .init(color: background.opacity(0.18), location: 0.75),
+                                       .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .top).allowsHitTesting(false)
+            }
         }
     }
 
@@ -230,13 +229,19 @@ struct WorkspaceView: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.selected?.title ?? "Codex Mobile")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                 if let context = conversationContext {
                     Text(context).font(.caption).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1).truncationMode(.tail)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background {
+                if !reduceTransparency {
+                    (chatBackground ?? palette.canvas)
+                        .padding(.horizontal, -5).blur(radius: 8).allowsHitTesting(false)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -245,7 +250,12 @@ struct WorkspaceView: View {
 
     private var conversationOptions: some View {
         Menu {
-            Button(action: startConversation) { Label("New Conversation", systemImage: "square.and.pencil") }
+            if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
+                Button { toggleReadAloud(response.text) } label: {
+                    if speaking { Label("Stop Reading", systemImage: "stop.fill") }
+                    else { Label("Read Latest Response Aloud", systemImage: "waveform") }
+                }
+            }
             if let thread = model.selected {
                 Section {
                     Button { model.togglePin(thread) } label: {
@@ -275,6 +285,10 @@ struct WorkspaceView: View {
                 }
                 Button { destination = .settings } label: { Label("Settings", systemImage: "gearshape") }
             }
+            Button { useNativeWorkspace = false } label: {
+                Label("Back to Web", systemImage: "safari")
+            }
+            .accessibilityIdentifier("native.web")
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 19, weight: .semibold))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -523,7 +537,7 @@ struct WorkspaceView: View {
                         .lineLimit(1)
                         .padding(.horizontal, 18)
                         .frame(minHeight: 48)
-                        .modifier(ChatControlSurface(shape: Capsule(), tint: .accentColor))
+                        .modifier(ChatControlSurface(shape: Capsule()))
                 }
                 .accessibilityLabel("New Conversation")
                 Spacer(minLength: 0)
@@ -658,7 +672,7 @@ struct WorkspaceView: View {
                     Text(verbatim: "CLI").font(.caption2.monospaced().weight(.medium)).foregroundStyle(.secondary)
                 }
                 if filter == .hidden {
-                    Image(systemName: "eye").font(.footnote).foregroundStyle(.tint)
+                    Image(systemName: "eye").font(.footnote).foregroundStyle(.secondary)
                         .accessibilityLabel("Show on This Device")
                 } else if thread.readOnly {
                     Image(systemName: "lock").font(.caption).foregroundStyle(.secondary)
@@ -773,5 +787,139 @@ struct WorkspaceView: View {
         let root: Bool
         let directory: String
         let connected: Bool
+    }
+}
+
+/// Shown before the first site is selected or when changing sites. The website
+/// owns its login, keyboard, navigation and toolbars after this view closes.
+struct WebAddressView: View {
+    let open: (URL) -> Void
+    let native: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.verticalSizeClass) private var heightClass
+    @FocusState private var focused: Bool
+    @State private var address: String
+    @State private var showError = false
+
+    init(current: URL?, open: @escaping (URL) -> Void, native: @escaping () -> Void) {
+        self.open = open
+        self.native = native
+        _address = State(initialValue: current?.absoluteString ?? "")
+    }
+
+    private var destination: URL? { WebLaunchOrigin.parse(address) }
+
+    private var site: String? {
+        guard let url = destination, let host = url.host else { return nil }
+        if let port = url.port, port != 443 { return "\(host):\(port)" }
+        return host
+    }
+
+    private var background: Color {
+        Color(white: scheme == .dark ? 0.032 : 0.977)
+    }
+
+    var body: some View {
+        GeometryReader { viewport in
+            ScrollView {
+                VStack(spacing: 0) {
+                    if heightClass != .compact {
+                        TerminalMark(size: focused ? 52 : 76)
+                            .shadow(color: .black.opacity(0.12), radius: 15, y: 7)
+                            .padding(.bottom, 22)
+                    }
+                    Text("Codex Mobile")
+                        .font(.system(.title, design: .default).weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Enter your Codex web address.")
+                        .font(.subheadline).foregroundStyle(.secondary).padding(.top, 8)
+                    addressControls.padding(.top, 24)
+                    Text("Touch and hold the page with two fingers to change the site or switch modes.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 300).padding(.top, 15)
+                    Button(action: native) {
+                        Text("Use Native Mode").font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("web.native")
+                    .padding(.top, 8)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+                .padding(.horizontal, 28).padding(.vertical, 26)
+                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .tint(Color.primary)
+        .background(background.ignoresSafeArea())
+    }
+
+    private var addressControls: some View {
+        ChatGlassGroup(spacing: 6) {
+            VStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "globe").foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("https://…", text: $address)
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .multilineTextAlignment(.leading)
+                        .submitLabel(.go)
+                        .focused($focused)
+                        .onSubmit(submit)
+                        .onChange(of: address) { _ in showError = false }
+                        .privacySensitive()
+                        .accessibilityLabel("Codex web address")
+                        .accessibilityIdentifier("web.address")
+                    if !address.isEmpty {
+                        Button { address = ""; focused = true } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Clear Address")
+                    }
+                }
+                .padding(.leading, 14).padding(.trailing, address.isEmpty ? 14 : 2)
+                .frame(minHeight: 50)
+                .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: 17, style: .continuous),
+                                             interactive: false))
+                if showError {
+                    Text("Use an HTTPS domain without a path, password or token.")
+                        .font(.footnote).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                }
+                Button(action: submit) {
+                    HStack(spacing: 8) {
+                        if let site { Text("Open \(site)").fixedSize(horizontal: false, vertical: true) }
+                        else { Text("Open Web App") }
+                        Image(systemName: "arrow.right").font(.subheadline.weight(.semibold))
+                    }
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: 17, style: .continuous),
+                                                 tint: site == nil ? nil : Color(red: 0.09, green: 0.34, blue: 0.84)))
+                    .opacity(address.isEmpty ? 0.52 : 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(address.isEmpty)
+                .accessibilityIdentifier("web.open")
+            }
+        }
+    }
+
+    private func submit() {
+        guard let destination, site != nil else {
+            showError = true
+            focused = true
+            return
+        }
+        focused = false
+        open(destination)
     }
 }
