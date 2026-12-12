@@ -17,11 +17,28 @@ struct ServerProfile: Codable, Identifiable, Equatable, Sendable {
 func allowsSimulatorGateway(_ url: URL) -> Bool {
     #if DEBUG && targetEnvironment(simulator)
     let process = ProcessInfo.processInfo
-    return (process.environment["CODEX_UI_TEST_GATEWAY"] == "1" ||
-            process.arguments.contains("--codex-ui-test-gateway"))
+    return process.environment["CODEX_UI_TEST_GATEWAY"] == "1"
+        && process.arguments.contains("--codex-ui-test-gateway")
         && url.scheme == "http" && url.host == "localhost" && url.port == 49162
     #else
     return false
+    #endif
+}
+
+// A disposable, opt-in visual run is separate from the onboarding UI test.
+// Never take an endpoint or credentials from the environment.
+enum VisualFixture {
+    #if DEBUG && targetEnvironment(simulator)
+    static let address = "http://localhost:49162"
+    static let enabled: Bool = {
+        let process = ProcessInfo.processInfo
+        guard process.arguments.contains("--codex-visual-review"),
+              process.environment["CODEX_VISUAL_REVIEW"] == "1",
+              let url = URL(string: address) else { return false }
+        return allowsSimulatorGateway(url)
+    }()
+    #else
+    static let enabled = false
     #endif
 }
 
@@ -29,11 +46,13 @@ enum ServerProfiles {
     private static let service = "com.eventhorizon13.codex-mobile.connection"
 
     static func load() -> [ServerProfile] {
+        guard !VisualFixture.enabled else { return [] }
         guard let data = UserDefaults.standard.data(forKey: service) else { return [] }
         return (try? JSONDecoder().decode([ServerProfile].self, from: data)) ?? []
     }
 
     static func save(_ profiles: [ServerProfile]) {
+        guard !VisualFixture.enabled else { return }
         if let data = try? JSONEncoder().encode(profiles) {
             UserDefaults.standard.set(data, forKey: service)
         }

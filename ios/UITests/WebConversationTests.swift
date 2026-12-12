@@ -132,10 +132,9 @@ final class VisualReviewTests: XCTestCase {
         let history = app.buttons["chat.history"].firstMatch
         tap(history)
         let row = app.buttons["thread.test-web-thread"]
-        XCTAssertTrue(row.waitForExistence(timeout: 12))
-        XCTAssertTrue(row.isHittable)
+        waitForActionable(row)
         capture("iphone-history")
-        tap(row)
+        row.tap()
         let composer = verifyConversation(app)
         XCTAssertLessThan(app.frame.width, app.frame.height)
         XCTAssertTrue(history.isHittable)
@@ -176,34 +175,11 @@ final class VisualReviewTests: XCTestCase {
     @MainActor
     private func openFixture() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-theme", "dark", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "--codex-ui-test-gateway"]
+        app.launchArguments += ["-theme", "dark", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                                "--codex-ui-test-gateway", "--codex-visual-review"]
         app.launchEnvironment["CODEX_UI_TEST_GATEWAY"] = "1"
+        app.launchEnvironment["CODEX_VISUAL_REVIEW"] = "1"
         app.launch()
-        tap(button(app, "管理服务器", "Manage Servers"))
-        tap(button(app, "添加服务器", "Add Server"))
-        let address = app.textFields["server.address"]
-        tap(address)
-        dismissKeyboardIntroduction(in: app)
-        address.typeText("http://localhost:49162")
-        let token = app.secureTextFields["server.token"]
-        tap(token)
-        token.typeText("test-enrollment")
-        let save = button(app, "保存", "Save")
-        tap(save)
-        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
-        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 8), .completed)
-        // The keyboard also exposes a localized Done. Target the server sheet only.
-        let finish = app.buttons["server.done"].firstMatch
-        tap(finish)
-        // During a nested-sheet transition XCTest can report a hittable
-        // toolbar item and still drop its tap. Retry only that same button.
-        let gone = NSPredicate(format: "exists == false")
-        let closing = XCTNSPredicateExpectation(predicate: gone, object: finish)
-        if XCTWaiter.wait(for: [closing], timeout: 4) != .completed && finish.exists {
-            tap(finish)
-            let dismissed = XCTNSPredicateExpectation(predicate: gone, object: finish)
-            XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 8), .completed)
-        }
         return app
     }
 
@@ -226,11 +202,16 @@ final class VisualReviewTests: XCTestCase {
 
     @MainActor
     private func tap(_ element: XCUIElement) {
+        waitForActionable(element)
+        element.tap()
+    }
+
+    @MainActor
+    private func waitForActionable(_ element: XCUIElement) {
         let ready = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
             object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, "Missing actionable element: \(element)")
-        element.tap()
     }
 
     @MainActor

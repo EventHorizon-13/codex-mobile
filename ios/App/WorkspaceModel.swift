@@ -100,7 +100,7 @@ final class WorkspaceModel: ObservableObject {
     private var indexDirectory: String? {
         authorizedDirectory ?? (historyProjectOnly && !workspacePath.isEmpty ? workspacePath : nil)
     }
-    private let historyCache = HistoryCache()
+    private let historyCache = HistoryCache(inMemory: VisualFixture.enabled)
     private var queueReady = false
     private var queuedAfterTurn: String?
     private var sendingQueueID: UUID?
@@ -112,7 +112,7 @@ final class WorkspaceModel: ObservableObject {
         if !workspacePath.isEmpty { return workspacePath }
         return gatewayWorkspaces.first
     }
-    private let localStore = LocalWorkspaceStore()
+    private let localStore = LocalWorkspaceStore(inMemory: VisualFixture.enabled)
     private var draftTask: Task<Void, Never>?
     private var restoringDraft = false
     private var transcript = Transcript()
@@ -141,6 +141,16 @@ final class WorkspaceModel: ObservableObject {
         web.onPairing = { [weak self] in
             self?.notification = "Approve this device in Codex-Mobile-Web."
         }
+        #if DEBUG && targetEnvironment(simulator)
+        if VisualFixture.enabled {
+            // No saved connection or synthetic response injection: the standard
+            // login, Socket.IO handshake, history and model requests still run.
+            let fixture = ServerProfile(name: "Mock", address: VisualFixture.address)
+            simulatorCredential[fixture.id] = "test-enrollment"
+            servers = [fixture]
+            switchServer(fixture)
+        }
+        #endif
     }
 
     func saveServer(name: String, address: String, token: String, editing: ServerProfile?) throws -> ServerProfile {

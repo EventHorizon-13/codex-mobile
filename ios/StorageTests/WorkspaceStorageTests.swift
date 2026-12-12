@@ -5,6 +5,24 @@ import CodexProtocol
 
 @MainActor
 final class WorkspaceStorageTests: XCTestCase {
+    func testVisualStorageIsIsolatedAndNeverCreatesFiles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let server = UUID()
+        let thread = try XCTUnwrap(ThreadSummary(.object(["id": .string("test-web-thread")])))
+        let store = LocalWorkspaceStore(directory: directory, inMemory: true)
+        let cache = HistoryCache(directory: directory, inMemory: true)
+        try store.saveDraft("temporary", server: server, thread: thread.id)
+        XCTAssertEqual(try store.draft(server: server, thread: thread.id), "temporary")
+        let other = LocalWorkspaceStore(directory: directory, inMemory: true)
+        XCTAssertEqual(try other.draft(server: server, thread: thread.id), "")
+        var transcript = Transcript()
+        transcript.upsert(.object(["id": .string("answer"), "type": .string("agentMessage"), "text": .string("temporary")]))
+        try await cache.index(transcript.items, thread: thread, server: server, limit: 1_000_000)
+        let hits = try await cache.search("temporary", server: server, offset: 0)
+        XCTAssertEqual(hits.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
     func testOutboxDoesNotReplayUncertainRequestsOrMixProfiles() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

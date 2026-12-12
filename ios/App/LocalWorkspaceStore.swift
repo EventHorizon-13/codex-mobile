@@ -324,8 +324,10 @@ private final class WorkspaceDatabase {
     private let fileName: String
     private let directory: URL?
     private let schema: String
+    private let inMemory: Bool
 
-    init(_ fileName: String, directory: URL?, schema: String) {
+    init(_ fileName: String, directory: URL?, inMemory: Bool, schema: String) {
+        self.inMemory = inMemory
         self.fileName = fileName
         self.directory = directory
         self.schema = schema
@@ -333,8 +335,8 @@ private final class WorkspaceDatabase {
 
     deinit { if let handle { sqlite3_close(handle) } }
 
-    private func open() throws -> OpaquePointer {
-        if let handle { return handle }
+    private func databasePath() throws -> String {
+        if inMemory { return ":memory:" }
         let directory = try directory ?? FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
         ).appendingPathComponent("CodexMobile", isDirectory: true)
@@ -348,9 +350,14 @@ private final class WorkspaceDatabase {
         #else
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         #endif
-        let file = directory.appendingPathComponent(fileName)
+        return directory.appendingPathComponent(fileName).path
+    }
+
+    private func open() throws -> OpaquePointer {
+        if let handle { return handle }
+        let path = try databasePath()
         var opened: OpaquePointer?
-        let status = sqlite3_open_v2(file.path, &opened, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+        let status = sqlite3_open_v2(path, &opened, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
         guard status == SQLITE_OK, let opened else {
             if let opened { sqlite3_close(opened) }
             throw StoreError.unavailable
@@ -433,8 +440,8 @@ private func encoded<T: Encodable>(_ value: T) throws -> String {
 final class LocalWorkspaceStore {
     private let db: WorkspaceDatabase
 
-    init(directory: URL? = nil) {
-        db = WorkspaceDatabase("workspace.sqlite", directory: directory, schema: """
+    init(directory: URL? = nil, inMemory: Bool = false) {
+        db = WorkspaceDatabase("workspace.sqlite", directory: directory, inMemory: inMemory, schema: """
             CREATE TABLE IF NOT EXISTS local_threads (
                 server TEXT NOT NULL, thread TEXT NOT NULL,
                 draft TEXT NOT NULL DEFAULT '', pinned INTEGER NOT NULL DEFAULT 0,
@@ -557,8 +564,8 @@ final class LocalWorkspaceStore {
 actor HistoryCache {
     private let db: WorkspaceDatabase
 
-    init(directory: URL? = nil) {
-        db = WorkspaceDatabase("history.sqlite", directory: directory, schema: """
+    init(directory: URL? = nil, inMemory: Bool = false) {
+        db = WorkspaceDatabase("history.sqlite", directory: directory, inMemory: inMemory, schema: """
             PRAGMA auto_vacuum=INCREMENTAL;
             CREATE TABLE IF NOT EXISTS messages (
                 server TEXT NOT NULL, thread TEXT NOT NULL, item TEXT NOT NULL,

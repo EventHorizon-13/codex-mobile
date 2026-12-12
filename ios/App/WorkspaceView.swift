@@ -68,7 +68,7 @@ struct WorkspaceView: View {
             }
         }
         .onChange(of: model.server?.id) { id in
-            lastServer = id?.uuidString ?? ""
+            if !VisualFixture.enabled { lastServer = id?.uuidString ?? "" }
             hits.removeAll()
             search = ""
             filter = .recent
