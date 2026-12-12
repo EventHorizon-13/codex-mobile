@@ -44,10 +44,18 @@ remain separate features of native mode.
   setup-link, external route and legacy website-record bounds.
 - With the existing loopback UI fixture running, run
   `OnboardingTests/testWebLaunchAndPairedRelaunch` on a fresh simulator.
-  The fixture uses an isolated preferences suite, the exact localhost
+  The fixture uses isolated keys in the regular app defaults, the exact localhost
   port and explicit Debug simulator switches. Production builds and
   external links cannot select HTTP. Verify that a cold start asks for the
   address, an authorized browser retains the HttpOnly cookie and localStorage
-  through relaunch, an editable draft survives rotation, and the same-origin
+  through relaunch, an authenticated Socket.IO model catalog is returned,
+  an editable draft survives rotation, and the same-origin
   popup opens. The long page also allows checking scroll, file/photo input
   and the two-finger site menu without a live account.
+
+The loopback Web test serves the initial page publicly. Like the hosted
+client, the page checks the Strict HttpOnly session on a same-origin
+`GET /health`, not on an initial navigation that might omit a Strict cookie.
+Only a manual tap can enroll the fixture device. Neither a credential
+refresh nor a second pairing is allowed to satisfy the restart test.
+Failure logs report fixed phase labels and flags, not credentials or drafts.

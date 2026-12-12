@@ -161,23 +161,26 @@ private final class WebLaunchSession: ObservableObject {
     @Published private(set) var loading = true
     @Published private(set) var failed = false
 
-    private let defaults: UserDefaults = {
+    // Testing uses the same persistent app domain as production, never an
+    // unentitled app-group suite. A unique key prefix isolates each fresh run.
+    private let defaults = UserDefaults.standard
+    private let selected: String
+    private let profiles: String
+    private let erasing: String
+
+    init() {
+        var prefix = "hostedWeb."
         #if DEBUG && targetEnvironment(simulator)
         let process = ProcessInfo.processInfo
         if process.arguments.contains("--codex-web-shell-test"),
            process.environment["CODEX_UI_TEST_GATEWAY"] == "1",
-           let raw = process.environment["CODEX_WEB_TEST_SUITE"], let id = UUID(uuidString: raw),
-           let suite = UserDefaults(suiteName: "CodexMobileUITests." + id.uuidString) {
-            return suite
+           let raw = process.environment["CODEX_WEB_TEST_SUITE"], let run = UUID(uuidString: raw) {
+            prefix += "test." + run.uuidString + "."
         }
         #endif
-        return .standard
-    }()
-    private let selected = "hostedWeb.selected"
-    private let profiles = "hostedWeb.stores"
-    private let erasing = "hostedWeb.erasing"
-
-    init() {
+        selected = prefix + "selected"
+        profiles = prefix + "stores"
+        erasing = prefix + "erasing"
         guard let value = defaults.string(forKey: selected),
               let origin = WebLaunchOrigin.parse(value), origin.absoluteString == value else { return }
         if defaults.bool(forKey: erasing) {

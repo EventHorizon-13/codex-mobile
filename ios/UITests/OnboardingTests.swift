@@ -54,13 +54,29 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(draft.value as? String, "hello")
         XCUIDevice.shared.orientation = .portrait
         app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 6))
         app.launch()
-        XCTAssertTrue(draft.waitForExistence(timeout: 10))
-        XCTAssertFalse(address.exists)
-        XCTAssertFalse(pair.exists)
-        let details = web.links["Conversation details"]
+        // Never carry a WebKit accessibility subtree across process lifetimes.
+        let reopened = app.webViews.firstMatch
+        guard reopened.textFields["Draft"].waitForExistence(timeout: 10) else {
+            let states = ["Checking browser session", "Missing device storage", "Missing session cookie",
+                          "No stored session", "Checking model catalog", "Session not authorized",
+                          "Authenticated model catalog", "WebSocket failed", "Browser check failed"]
+            let phase = states.first { reopened.staticTexts[$0].exists } ?? "no fixture state"
+            // Only booleans and known fixture phases. No URLs, cookies, device
+            // identifiers, contents of the draft, or accessibility tree dump.
+            let setup = app.textFields["web.address"].exists
+            let failed = app.staticTexts["Couldn’t open the website"].exists
+            let pairing = reopened.buttons["Pair this browser"].exists
+            XCTFail("Relaunch: setup=\(setup), web=\(reopened.exists), loadFailure=\(failed), pairing=\(pairing), phase=\(phase)")
+            return
+        }
+        XCTAssertFalse(app.textFields["web.address"].exists)
+        XCTAssertFalse(reopened.buttons["Pair this browser"].exists)
+        XCTAssertTrue(reopened.staticTexts["Authenticated model catalog"].exists)
+        let details = reopened.links["Conversation details"]
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         details.tap()
-        XCTAssertTrue(web.staticTexts["Opened same-origin page"].waitForExistence(timeout: 8))
+        XCTAssertTrue(reopened.staticTexts["Opened same-origin page"].waitForExistence(timeout: 8))
     }
 }

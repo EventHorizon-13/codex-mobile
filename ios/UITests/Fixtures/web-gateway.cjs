@@ -30,17 +30,20 @@ const models = ['a', 'b'].map((suffix, index) => ({
   isDefault: index === 0, defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low', 'medium', 'high'].map(reasoningEffort => ({ reasoningEffort })),
 }));
 
+const fixtureCookie = 'fixture_web=' + require('node:crypto').randomUUID();
+const hasBrowserSession = request => String(request.headers.cookie || '').split(/;\s*/).includes(fixtureCookie);
+
 const http = createServer((request, response) => {
-  // Disposable browser fixture for the WebKit shell. No real credentials, external
-  // URLs or model requests. Either both localStorage and the HttpOnly cookie
-  // survive a relaunch, or the user is shown the original sign-in form again.
+  // Public shell, then same-origin authenticated /health, like bootstrapAuth.
+  // Never use the first navigation's Strict cookie to decide sign-in status.
   if (request.method === 'GET' && request.url === '/') {
-    const paired = String(request.headers.cookie || '').split('; ').includes('fixture_web=paired');
+    console.log('browser fixture: public shell; navigation cookie present:', hasBrowserSession(request));
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     response.end(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
       <style>body{padding:max(40px,env(safe-area-inset-top)) 22px;font:17px system-ui}button,input,a{font:inherit;display:block;margin:16px 0;min-height:44px}article{height:140vh}</style>
       <title>Web client fixture</title>
-      <form><button>Pair this browser</button></form>
+      <p id="phase">Checking browser session</p>
+      <form hidden><button>Pair this browser</button></form>
       <main hidden>
         <h1>Paired browser</h1>
         <input aria-label="Draft" placeholder="Draft">
@@ -49,25 +52,55 @@ const http = createServer((request, response) => {
         <article>History</article><p>End of history</p>
       </main>
       <script>
-        if (${paired} && localStorage.getItem('fixture-device') === 'yes') {
-          document.querySelector('form').hidden = true;
-          document.querySelector('main').hidden = false;
+        const form = document.querySelector('form');
+        const phase = document.querySelector('#phase');
+        async function checkSession() {
+          const deviceToken = localStorage.getItem('fixture-device');
+          const health = await fetch('/health', { cache:'no-store', credentials:'same-origin' });
+          if (!health.ok || !deviceToken) {
+            phase.textContent = health.ok ? 'Missing device storage'
+              : deviceToken ? 'Missing session cookie' : 'No stored session';
+            form.hidden = false;
+            return;
+          }
+          phase.textContent = 'Checking model catalog';
+          const socket = new WebSocket('ws://' + location.host + '/socket.io/?EIO=4&transport=websocket');
+          socket.onmessage = ({ data }) => {
+            if (data.startsWith('0')) socket.send('40' + JSON.stringify({ deviceToken }));
+            if (data.startsWith('40')) socket.send('421["models:read",{}]');
+            if (data.startsWith('44')) phase.textContent = 'Session not authorized';
+            if (data.startsWith('431')) {
+              const [result] = JSON.parse(data.slice(3));
+              if (!result.ok || !result.models.some(model => model.id === 'go:model-a')) return;
+              phase.textContent = 'Authenticated model catalog';
+              document.querySelector('main').hidden = false;
+            }
+          };
+          socket.onerror = () => { phase.textContent = 'WebSocket failed'; };
         }
-        document.querySelector('form').onsubmit = async e => {
+        checkSession().catch(() => { phase.textContent = 'Browser check failed'; });
+        form.onsubmit = async e => {
           e.preventDefault();
-          const response = await fetch('/auth/session', { method:'POST', headers:{ 'X-Device-Token':'fixture-web-device', 'X-Auth-Token':'test-enrollment' } });
+          const deviceToken = 'fixture-web-device';
+          const response = await fetch('/auth/session', { method:'POST', headers:{ 'X-Device-Token':deviceToken, 'X-Auth-Token':'test-enrollment' } });
           if (!response.ok) return;
-          localStorage.setItem('fixture-device','yes');
+          localStorage.setItem('fixture-device', deviceToken);
           location.reload();
         };
       </script></html>`);
+  } else if (request.method === 'GET' && request.url === '/health') {
+    const authorized = hasBrowserSession(request);
+    console.log('browser fixture: same-origin health authorized:', authorized);
+    response.writeHead(authorized ? 200 : 401, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      .end(JSON.stringify({ status: authorized ? 'ok' : 'unauthorized' }));
   } else if (request.method === 'GET' && request.url === '/details') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end('<meta name="viewport" content="width=device-width,initial-scale=1"><h1>Opened same-origin page</h1>');
   } else if (request.method === 'POST' && request.url === '/auth/session' &&
       (request.headers['x-auth-token'] === 'test-enrollment' || request.headers['x-device-secret'] === 'test-device-secret')) {
     if (request.headers['x-device-token'] === 'fixture-web-device') {
-      response.setHeader('Set-Cookie', 'fixture_web=paired; HttpOnly; Max-Age=3600; Path=/; SameSite=Strict');
+      console.log('browser fixture: explicit enrollment');
+      response.setHeader('Set-Cookie', fixtureCookie + '; HttpOnly; Max-Age=3600; Path=/; SameSite=Strict');
     }
     response.writeHead(201, { 'content-type': 'application/json' })
       .end(JSON.stringify({ ok: true, sessionToken: 'test-session', deviceSecret: 'test-device-secret' }));
@@ -75,7 +108,7 @@ const http = createServer((request, response) => {
   else response.writeHead(401).end();
 });
 const server = new WebSocketServer({ server: http, path: '/socket.io/' });
-server.on('connection', socket => {
+server.on('connection', (socket, request) => {
   let sequence = 0;
   let authenticated = false;
   const event = (type, payload, target = true) => socket.send('42' + JSON.stringify(['agent:event', {
@@ -87,7 +120,10 @@ server.on('connection', socket => {
     const packet = String(raw);
     if (packet.startsWith('40')) {
       const authorization = JSON.parse(packet.slice(2));
-      if (authorization.sessionToken !== 'test-session' || !authorization.deviceToken) {
+      const browser = authorization.deviceToken === 'fixture-web-device';
+      const allowed = browser ? hasBrowserSession(request) : authorization.sessionToken === 'test-session' && !!authorization.deviceToken;
+      if (browser) console.log('browser fixture: Socket.IO authorized:', allowed);
+      if (!allowed) {
         socket.send('44{"message":"unauthorized"}');
         return;
       }
@@ -106,6 +142,7 @@ server.on('connection', socket => {
     case 'thread:list':
       send({ threads: [thread], nextCursor: null }); break;
     case 'models:read':
+      if (hasBrowserSession(request)) console.log('browser fixture: authenticated models:read');
       send({ models }); break;
     case 'thread:history':
       send({ thread: { ...thread, turns: payload.cursor
