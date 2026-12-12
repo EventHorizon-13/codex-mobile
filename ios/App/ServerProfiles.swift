@@ -6,6 +6,8 @@ struct ServerProfile: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var name: String
     var address: String
+    var accountId: String?
+    var accountDeviceId: String?
     var isWebGateway: Bool {
         guard let url = URL(string: address) else { return false }
         return url.scheme == "https" || allowsSimulatorGateway(url)

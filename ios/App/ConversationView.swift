@@ -79,15 +79,18 @@ struct ConversationView: View {
                             if !model.approvals.isEmpty { approvalMenu }
                             if !model.queuedMessages.isEmpty { queueButton }
                             if exporting { ProgressView("Preparing Export…").font(.footnote) }
-                            if model.selected?.readOnly == true {
+                            if model.selected?.readOnly == true || model.readOnlyAccount {
                                 HStack {
-                                    Label("Read-only CLI history", systemImage: "lock")
-                                        .font(.footnote).foregroundStyle(.secondary)
+                                    if model.readOnlyAccount {
+                                        Label("Read-only account", systemImage: "lock").font(.footnote).foregroundStyle(.secondary)
+                                    } else {
+                                        Label("Read-only CLI history", systemImage: "lock").font(.footnote).foregroundStyle(.secondary)
+                                    }
                                     Menu {
                                         Button("Markdown") { exportHistory(json: false) }
                                         Button("JSON") { exportHistory(json: true) }
                                     } label: { Label("Export Conversation", systemImage: "square.and.arrow.up") }
-                                    .disabled(exporting || model.loadingThread || model.state != .ready)
+                                    .disabled(exporting || model.loadingThread || model.state != .ready || model.selected == nil)
                                 }
                                 .frame(minHeight: 44)
                             } else {
@@ -104,6 +107,12 @@ struct ConversationView: View {
         .background {
             (chatBackground ?? palette.canvas).ignoresSafeArea()
         }
+        .onChange(of: model.server?.id) { _ in
+            showsTemplates = false
+            showsQueue = false
+            photo = nil
+            clearExport()
+        }
         .onChange(of: model.selected?.id) { _ in
             resetComposerControls()
             showsQueue = false
@@ -119,6 +128,8 @@ struct ConversationView: View {
         .sheet(item: $approval) { request in approvalSheet(request) }
         .task(id: photo) {
             guard let photo else { return }
+            let profile = model.server?.id
+            let thread = model.selected?.id
             do {
                 guard let bytes = try await photo.loadTransferable(type: Data.self) else {
                     throw DraftAttachment.ImageError.invalid
@@ -126,12 +137,14 @@ struct ConversationView: View {
                 let processed = try await Task.detached(priority: .userInitiated) {
                     try DraftAttachment.jpeg(from: bytes)
                 }.value
-                if !Task.isCancelled { model.attachment = processed }
+                if !Task.isCancelled, profile == model.server?.id, thread == model.selected?.id {
+                    model.attachment = processed
+                }
             } catch { model.report(error) }
         }
         .sheet(isPresented: $showsQueue) { queueSheet }
         .sheet(isPresented: $showsTemplates) {
-            PromptLibrary { prompt in
+            PromptLibrary(account: model.signedInAccount == nil ? nil : model.server?.id) { prompt in
                 if !model.draft.isEmpty { model.draft += "\n" }
                 model.draft += prompt
                 composing = true
@@ -380,7 +393,9 @@ struct ConversationView: View {
     private var slashSuggestions: some View {
         let query = model.draft.lowercased()
         if query.hasPrefix("/") && !query.contains(" ") && composing {
-            let commands = ["/model", "/project", "/skills", "/prompts"].filter { $0.hasPrefix(query) }
+            let commands = ["/model", "/project", "/skills", "/prompts"].filter {
+                $0.hasPrefix(query) && ($0 != "/skills" || model.signedInAccount == nil)
+            }
             if !commands.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Local Shortcuts").font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -570,7 +585,9 @@ struct ConversationView: View {
             PhotosPicker(selection: $photo, matching: .images) {
                 Label("Attach Photo", systemImage: "photo")
             }
-            Button(action: openSkills) { Label("MCP & Skills", systemImage: "puzzlepiece.extension") }
+            if model.signedInAccount == nil {
+                Button(action: openSkills) { Label("MCP & Skills", systemImage: "puzzlepiece.extension") }
+            }
             Button { showsTemplates = true } label: { Label("My Prompts", systemImage: "bookmark") }
                 .accessibilityIdentifier("workspace.prompts")
             if model.selected != nil && model.running {
@@ -790,7 +807,7 @@ struct ConversationView: View {
                     }
                 }
                 Button("Resume Queue") { model.resumeQueue() }
-                    .disabled(model.running || model.state != .ready || model.queuedMessages.isEmpty ||
+                    .disabled(model.readOnlyAccount || model.running || model.state != .ready || model.queuedMessages.isEmpty ||
                               model.queuedMessages.contains(where: { $0.uncertain }))
             }
             .navigationTitle("Queue")
@@ -940,7 +957,13 @@ private struct CompactContextPopover: ViewModifier {
 private struct PromptLibrary: View {
     let insert: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("personalPromptLibrary") private var stored = Data()
+    @AppStorage private var stored: Data
+
+    init(account: UUID?, insert: @escaping (String) -> Void) {
+        self.insert = insert
+        let key = account.map { "personalPromptLibrary." + $0.uuidString } ?? "personalPromptLibrary"
+        self._stored = AppStorage(wrappedValue: Data(), key)
+    }
     @State private var editing: Prompt?
     @State private var confirmRemoval: Prompt?
 

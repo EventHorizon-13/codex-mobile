@@ -11,6 +11,18 @@ final class WorkspaceModel: ObservableObject {
 
     @Published private(set) var servers = ServerProfiles.load()
     @Published private(set) var server: ServerProfile?
+    @Published private(set) var signedInAccount: BridgeAccount?
+    private var pendingAccount: ServerProfile?
+    var readOnlyAccount: Bool { signedInAccount?.group == .viewer }
+    private var mayDeleteOnHost: Bool { signedInAccount == nil || signedInAccount?.group == .maintainer }
+    private func accountAllowsMessage(_ skill: JSONValue?) -> Bool {
+        guard !readOnlyAccount else { report(AccountGateway.Error.forbidden); return false }
+        if signedInAccount != nil && skill != nil {
+            notification = NSLocalizedString("This gateway does not allow direct skill attachments.", comment: "")
+            return false
+        }
+        return true
+    }
     @Published private(set) var state: State = .offline
     @Published private(set) var threads: [ThreadSummary] = []
     @Published private(set) var hiddenThreads: [ThreadSummary] = []
@@ -120,6 +132,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func saveServer(name: String, address: String, token: String, editing: ServerProfile?) throws -> ServerProfile {
+        guard editing?.accountId == nil else { throw AccountGateway.Error.identity }
         guard let url = validatedAddress(address) else {
             throw RPCError(code: -1, message: "Enter the HTTPS URL of Codex-Mobile-Web or a WSS App Server address.")
         }
@@ -161,8 +174,11 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func removeServer(_ profile: ServerProfile) throws {
-        if server?.id == profile.id { switchServer(nil) }
+        if server?.id == profile.id || pendingAccount?.id == profile.id { switchServer(nil) }
         try localStore.remove(server: profile.id)
+        if profile.accountId != nil {
+            UserDefaults.standard.removeObject(forKey: "personalPromptLibrary." + profile.id.uuidString)
+        }
         Task {
             do { try await historyCache.clear(server: profile.id) }
             catch { report(error) }
@@ -178,6 +194,10 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func switchServer(_ profile: ServerProfile?) {
+        selectServer(profile, recoveringAccount: false)
+    }
+
+    private func selectServer(_ profile: ServerProfile?, recoveringAccount: Bool) {
         saveDraftNow()
         stopHistorySync()
         historySyncPhase = .idle
@@ -213,8 +233,24 @@ final class WorkspaceModel: ObservableObject {
         approvals = []
         notification = nil
         busy = false
-        server = profile
+        signedInAccount = nil
+        pendingAccount = profile?.accountId == nil ? nil : profile
+        server = pendingAccount == nil ? profile : nil
         pinned = []
+        restoreLocalState(server)
+        state = .offline
+        if recoveringAccount {
+            state = .reconnecting
+            scheduleReconnect()
+        } else if let profile {
+            state = .connecting
+            let current = epoch
+            Task { await connect(profile, epoch: current, recovering: false) }
+        }
+    }
+
+    private func restoreLocalState(_ profile: ServerProfile?) {
+        restoringDraft = true
         if let profile {
             do {
                 if let sweep: HistorySweep = try localStore.setting(key: "historySweep", server: profile.id) {
@@ -230,12 +266,6 @@ final class WorkspaceModel: ObservableObject {
         }
         recallModel()
         loadDraft()
-        state = .offline
-        if let profile {
-            state = .connecting
-            let current = epoch
-            Task { await connect(profile, epoch: current, recovering: false) }
-        }
     }
 
     func setForeground(_ isActive: Bool) {
@@ -295,6 +325,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func executionPermissions() async throws -> (sandbox: String?, approval: String?) {
+        if signedInAccount != nil { return (nil, nil) }
         var params: [String: JSONValue] = [:]
         let cwd = selected?.directory ?? workspacePath
         if !cwd.isEmpty { params["cwd"] = .string(cwd) }
@@ -432,6 +463,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func send() async {
+        guard accountAllowsMessage(skillMention) else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let image = attachment
         let mention = skillMention
@@ -496,6 +528,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func interrupt() async {
+        guard !readOnlyAccount else { return }
         if usesWebGateway {
             guard let webInstance, selected?.readOnly != true else { return }
             do {
@@ -517,6 +550,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func decide(_ approval: Approval, allow: Bool) async {
+        guard !readOnlyAccount else { return }
         guard state == .ready, approvals.contains(approval),
               !allow || approval.hasScope || affectedChange(for: approval) != nil else { return }
         let current = epoch
@@ -536,6 +570,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func changeThread(_ thread: ThreadSummary, method: String, name: String? = nil) async {
+        guard !readOnlyAccount else { report(AccountGateway.Error.forbidden); return }
         guard let owner = server?.id, thread.owner == owner, !thread.readOnly else { return }
         if method == "thread/delete" {
             guard let server, canDelete(thread) else { return }
@@ -644,7 +679,9 @@ final class WorkspaceModel: ObservableObject {
             let secret: String
             if allowsSimulatorGateway(url), let fixture = simulatorCredential[profile.id] { secret = fixture }
             else { secret = try ServerProfiles.token(for: profile.id) }
-            if profile.isWebGateway {
+            if profile.accountId != nil {
+                try await authenticate(profile, token: secret, epoch: requested)
+            } else if profile.isWebGateway {
                 let initData = try await web.connect(url: url, profileID: profile.id, enrollment: secret)
                 guard requested == epoch else { return }
                 pairedGateway = true
@@ -658,7 +695,7 @@ final class WorkspaceModel: ObservableObject {
             guard requested == epoch else { return }
             state = .ready
             notification = nil
-            if !usesWebGateway {
+            if !usesWebGateway && profile.accountId == nil {
                 Task {
                     guard requested == epoch else { return }
                     let capability = try? await rpc("mobile/capabilities")
@@ -674,13 +711,23 @@ final class WorkspaceModel: ObservableObject {
             connection.close()
             web.close()
             pairedGateway = false
-            state = recovering ? .reconnecting : .offline
+            if let cause = error as? AccountGateway.Error, cause == .unauthorized || cause == .identity {
+                state = .offline
+                if cause == .unauthorized { try? ServerProfiles.deleteToken(for: profile.id) }
+            } else {
+                state = recovering ? .reconnecting : .offline
+            }
             report(error)
         }
     }
 
     private func lostConnection(_ error: any Error) {
         guard state == .ready else { return }
+        if let server, server.accountId != nil {
+            selectServer(server, recoveringAccount: true)
+            report(error)
+            return
+        }
         approvals = []
         webApprovalTargets = [:]
         webInstance = nil
@@ -700,7 +747,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     private func scheduleReconnect() {
-        guard reconnectTask == nil, let server, foreground else { return }
+        guard reconnectTask == nil, let server = server ?? pendingAccount, foreground else { return }
         let requested = epoch
         reconnectTask = Task { [weak self] in
             for seconds in [1, 2, 4, 8, 16, 30] {
@@ -749,14 +796,14 @@ final class WorkspaceModel: ObservableObject {
             guard requested == selection else { return }
             installSnapshot(page["data"].array.reversed(), cursor: page["nextCursor"].string)
             running = selected?.activity == "active" || activeTurn != nil
-            if running { try await resume(thread.id, selection: requested) }
+            if running && !readOnlyAccount { try await resume(thread.id, selection: requested) }
         } catch let error as RPCError where error.code == -32601 {
             do {
                 let info = try await rpc("thread/read", ["threadId": .string(thread.id), "includeTurns": .bool(true)])
                 guard requested == selection else { return }
                 installSnapshot(info["thread"]["turns"].array, cursor: nil)
                 running = selected?.activity == "active" || activeTurn != nil
-                if running { try await resume(thread.id, selection: requested) }
+                if running && !readOnlyAccount { try await resume(thread.id, selection: requested) }
             } catch { if requested == selection { report(error) } }
         } catch { if requested == selection { report(error) } }
     }
@@ -1184,6 +1231,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func enqueueDraft() {
+        guard accountAllowsMessage(skillMention) else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let server, let thread = selected, !thread.readOnly, !busy,
               !text.isEmpty || attachment != nil || skillMention != nil else { return }
@@ -1227,6 +1275,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     private func dispatchQueued(_ message: QueuedMessage) async {
+        guard accountAllowsMessage(message.skill) else { return }
         guard let server, let thread = selected, !thread.readOnly, state == .ready, snapshotLoaded, foreground,
               !busy, !running, !loadingThread, activeTurn == nil, queuedMessages.first == message,
               !approvals.contains(where: { $0.threadID == thread.id }) else { return }
@@ -1455,7 +1504,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func canDelete(_ thread: ThreadSummary) -> Bool {
-        guard let server, thread.owner == server.id, state == .ready, !busy, !unsupportedDelete, !thread.readOnly, thread.activity != "active",
+        guard mayDeleteOnHost, let server, thread.owner == server.id, state == .ready, !busy, !unsupportedDelete, !thread.readOnly, thread.activity != "active",
               !approvals.contains(where: { $0.threadID == thread.id }),
               threads.contains(where: { $0.id == thread.id }) || selected?.id == thread.id else { return false }
         return selected?.id != thread.id ||
@@ -1470,7 +1519,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func canFork(after item: TranscriptItem) -> Bool {
-        !usesWebGateway && !unsupportedTurnFork && selected?.readOnly == false &&
+        !readOnlyAccount && !usesWebGateway && !unsupportedTurnFork && selected?.readOnly == false &&
             state == .ready && !busy && !loadingThread && !running && forkPoints[item.id] != nil
     }
 
@@ -1504,6 +1553,109 @@ final class WorkspaceModel: ObservableObject {
             if (error as? RPCError)?.code == -32601 { unsupportedTurnFork = true }
             report(error)
         }
+    }
+
+
+    /// Passwords stay in the sign-in form and the HTTPS request. Cache identity
+    /// uses the server-issued immutable account ID, endpoint and workspace, never
+    /// a display name. Account data remains sealed until me + WSS agree.
+    func signIn(address: String, username: String, password: String, deviceName: String) async throws {
+        let gateway = try AccountGateway(address: address)
+        let requested = epoch
+        let grant = try await gateway.login(username: username, password: password, deviceName: deviceName)
+        let identity = grant.account
+        let socket = gateway.socketURL.absoluteString
+        let previous = servers.first { profile in
+            guard profile.address == socket, profile.accountId == identity.accountId else { return false }
+            let scope: String? = try? localStore.setting(key: "accountWorkspace", server: profile.id)
+            return scope == identity.workspace
+        }
+        let profile = ServerProfile(id: previous?.id ?? UUID(), name: identity.username,
+                                    address: socket, accountId: identity.accountId, accountDeviceId: identity.deviceId)
+        do {
+            guard epoch == requested, !Task.isCancelled else { throw CancellationError() }
+            try localStore.saveSetting(identity.workspace, key: "accountWorkspace", server: profile.id)
+            try ServerProfiles.setToken(grant.token, for: profile.id)
+        } catch {
+            // Only revoke the freshly issued, otherwise orphaned credential.
+            try? await gateway.revoke(id: identity.deviceId, token: grant.token)
+            throw error
+        }
+        servers.removeAll { $0.id == profile.id }
+        servers.append(profile)
+        ServerProfiles.save(servers)
+        switchServer(profile)
+    }
+
+    private func accountContext(_ current: BridgeAccount) throws -> (ServerProfile, AccountGateway, String) {
+        guard state == .ready, let server, signedInAccount == current,
+              server.accountId == current.accountId, server.accountDeviceId == current.deviceId else {
+            throw ConnectionChanged()
+        }
+        return try (server, AccountGateway(address: server.address), ServerProfiles.token(for: server.id))
+    }
+
+    func accountDevices(_ current: BridgeAccount) async throws -> [AccountDevice] {
+        let (_, gateway, token) = try accountContext(current)
+        let devices = try await gateway.devices(token: token)
+        guard signedInAccount == current else { throw ConnectionChanged() }
+        guard devices.filter(\.current).map(\.id) == [current.deviceId] else { throw AccountGateway.Error.identity }
+        return devices
+    }
+
+    func accountUsers(_ current: BridgeAccount) async throws -> [GatewayUser] {
+        guard current.role == .admin else { throw AccountGateway.Error.forbidden }
+        let (_, gateway, token) = try accountContext(current)
+        let users = try await gateway.users(token: token)
+        guard signedInAccount == current else { throw ConnectionChanged() }
+        return users
+    }
+
+    func updateAccountUser(_ user: GatewayUser, group: AccountGroup, enabled: Bool, current: BridgeAccount) async throws {
+        guard current.role == .admin, user.role == .user, user.username != current.username else {
+            throw AccountGateway.Error.forbidden
+        }
+        let (_, gateway, token) = try accountContext(current)
+        try await gateway.update(username: user.username, group: group, enabled: enabled, token: token)
+    }
+
+    func revokeDevice(_ device: AccountDevice, current: BridgeAccount) async throws {
+        let (profile, gateway, token) = try accountContext(current)
+        try await gateway.revoke(id: device.id, token: token)
+        if device.id == current.deviceId { try finishSignOut(profile) }
+    }
+
+    func changeAccountPassword(_ password: String, replacement: String, current: BridgeAccount) async throws {
+        let (profile, gateway, token) = try accountContext(current)
+        try await gateway.changePassword(current: password, replacement: replacement, token: token)
+        try finishSignOut(profile)
+    }
+
+    private func finishSignOut(_ profile: ServerProfile) throws {
+        guard servers.contains(profile) else { return }
+        if server == profile || pendingAccount == profile { switchServer(nil) }
+        try ServerProfiles.deleteToken(for: profile.id)
+    }
+
+    private func authenticate(_ profile: ServerProfile, token: String, epoch requested: UUID) async throws {
+        let gateway = try AccountGateway(address: profile.address)
+        let current = try await gateway.me(token: token)
+        guard requested == epoch else { throw ConnectionChanged() }
+        let scope: String? = try localStore.setting(key: "accountWorkspace", server: profile.id)
+        guard current.accountId == profile.accountId, current.deviceId == profile.accountDeviceId,
+              current.username == profile.name, current.workspace == scope else { throw AccountGateway.Error.identity }
+        _ = try await connection.connect(url: gateway.socketURL, token: token)
+        guard requested == epoch else { throw ConnectionChanged() }
+        let capabilities = try await connection.call("mobile/capabilities")
+        guard requested == epoch else { throw ConnectionChanged() }
+        guard current.matches(capabilities) else { throw AccountGateway.Error.identity }
+        mobileCapabilities = capabilities.object ?? [:]
+        pendingAccount = nil
+        signedInAccount = current
+        gatewayWorkspaces = [current.workspace]
+        server = profile
+        restoreLocalState(profile)
+        if workspacePath != current.workspace { workspacePath = current.workspace }
     }
 
 }

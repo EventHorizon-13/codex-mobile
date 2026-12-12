@@ -9,9 +9,9 @@
 | 范围 | 当前证据与限制 |
 | --- | --- |
 | iOS 界面及品牌 | 会话、侧栏、输入框、队列/审批、主题、管理入口和 Git/文件页已合入。用户选定 B · Prism；源码包括三套矢量及分层图标，B 已接入兼容资源、着色和深色资源、启动和应用内品牌图。Linux 上完成 Swift 语法解析及项目/本地化/资源检查；Icon Composer、Clear、Apple SDK 构建和真机外观不算通过。 |
-| 会话和业务存储 | [本地数据库、队列和历史验证](business-storage.md) 记录分页导出、账户隔离、去重、恢复及模拟 RPC。正文搜索仅覆盖本地已缓存历史；队列限文字，只有前台会话自动推进；未实测 iOS Keychain、后台恢复或真实 Web 配对。 |
-| Bridge 和第三方模型 | 已合入 Chat Completions 转换、设备管理、受限工作区 Git/文件、受信任供应商目录、配置备份/恢复、技能和 MCP 管理。Linux x86-64 编译及模拟 Codex/上游测试不是实际供应商、完整多用户隔离或 24 小时并发验收。 |
-| 交付 | 未制作或发布完整 IPA。仍需实际 Xcode 构建、相关模拟器/真机验收、覆盖率和资源实测，按规格核对尚缺功能及平台兼容性；不得把静态通过或模拟联调当成完整成品。 |
+| 会话和业务存储 | [本地数据库、队列和历史验证](business-storage.md) 记录分页导出、账户隔离、去重、恢复及模拟 RPC。可手动分批同步授权的常规与归档 CLI 历史，使用有界本地索引，并非服务端全文检索；队列支持文字、图片和技能，仅前台当前会话自动推进。[账户客户端](account-gateway.md) 已连接同源 HTTPS 登录和设备、改密、管理员授权接口。当前 21 项 Swift 本地测试通过，未实测 iOS Keychain、后台恢复、真实 TLS 或真实 Web 配对。 |
+| Bridge 和第三方模型 | 已合入 Chat Completions 转换、设备管理、受限工作区 Git/文件、受信任供应商目录、配置备份/恢复、技能和 MCP 管理。[Linux 账户模式](../../server/ACCOUNTS.md) 为独立网关及每用户 Unix 身份，单 UID 环境拒绝启用。Linux 29 项测试、发布编译及单用户模拟联调通过。[Bridge CI #2](https://github.com/EventHorizon-13/codex-mobile/actions/runs/48972146212) 在账户增量之前的 afd9ae9 通过了 Linux 和 macOS 的 ARM64/x86-64 构建及双架构 OCI 打包；未验实际供应商、双用户正向隔离或 24 小时并发。 |
+| 交付 | [Xcode CI #25](https://github.com/EventHorizon-13/codex-mobile/actions/runs/48972146190) 的 CI 快照 afd9ae9 已编译并生成未签名 IPA，该次跳过模拟器，也未包含后续账户增量。未发布正式版；仍需复验增量、模拟器、真机、覆盖率、资源和平台兼容性。 |
 
 ## 早期分支基线（历史记录）
 

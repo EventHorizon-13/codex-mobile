@@ -584,7 +584,7 @@ struct WorkspaceView: View {
             } else {
                 Button { model.hideThread(thread) } label: { Label("Hide on This Device", systemImage: "eye.slash") }
             }
-            if !thread.readOnly && filter != .hidden {
+            if !model.readOnlyAccount && !thread.readOnly && filter != .hidden {
                 Button {
                     setSidebar(false)
                     name = thread.title

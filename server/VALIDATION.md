@@ -36,3 +36,14 @@ Linux /proc/<pid>/status VmRSS, KiB. Optimized Bridge, one synthetic device at a
 These are spot samples, **not** peaks or proof of the required real-workload budgets. Linux ARM64, macOS, OCI builds, iOS/WSS on device, actual provider calls, shared-host isolation, sustained CPU/peak memory, five-session load and 24-hour soak were not validated. CI definitions are not CI results. No production authorization, signed release, image push or deployment is implied.
 
 以上仅为模拟任务的离散采样，不是峰值、真实模型压力测试或五会话验收。没有在 ARM64、macOS、容器、iOS 真机、真实供应商上验证，不代表正式交付。当前只允许一个可信身份，未开放多用户共享执行。缺少真实的长时间负载和覆盖率数据。
+
+## Linux account mode / Linux 账户网关增量验证
+
+The gateway is a separate opt-in execution mode, not an upgrade of legacy bearer sessions. [Protocol, host requirements and limits](ACCOUNTS.md). The legacy RSS table above is not an account mode measurement.
+
+- In-memory SQLite: distinct accounts, immutable account IDs, same UID refusal, per-account device visibility/revocation, non-admin denial, role restrictions, transactional invalidation on suspension, permission change or password rotation.
+- Local HTTP: real login, metadata, forbidden administration, device logout and invalidated credential rejection through loopback using only synthetic accounts. Separate password-work throttle.
+- Kernel boundary: real Unix socket pair rejects same UID and wrong UID. The release executable refuses to start the account broker, provisioner and tenant when run in this single-UID namespace. No weaker shared executor is used as fallback.
+- **Not verified**: positive two-worker OS execution, UID-separated Codex app servers or simultaneous real users. The current namespace maps only one Linux UID and cannot host the required broker and two distinct worker UIDs. No account or service was created on a real host. Rerun the deployment acceptance checks in ACCOUNTS.md on a dedicated Linux host before any multi-user rollout.
+
+以上验证不替代 Linux 网关与两个独立 Unix 服务用户的真实联调。当前环境单一 UID 映射，生产入口按设计拒绝启用此模式；未通过绕过鉴权或降级权限边界模拟成功。

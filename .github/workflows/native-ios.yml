@@ -61,6 +61,7 @@ jobs:
           xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
             -destination "id=$device_id" -derivedDataPath ios/DerivedData/UI \
             -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            -skip-testing:CodexMobileUITests/VisualReviewTests \
             -resultBundlePath "$RUNNER_TEMP/CodexMobileUI.xcresult" test
       - name: Export simulator screenshots
         if: always()
@@ -76,7 +77,32 @@ jobs:
           path: ${{ runner.temp }}/codex-screens
           if-no-files-found: ignore
 
+  # Only a deliberately marked push runs the simulator check instead of IPA.
+  visual-review:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/native-ios' && startsWith(github.event.head_commit.message, '[ios-visual] ')
+    runs-on: macos-26
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare mock gateway and bundled offline renderers
+        run: |
+          npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+          bash ios/prepare-previews.sh
+      - name: Build once and capture phone and tablet layouts
+        run: bash ios/UITests/visual-review.sh
+      - name: Save only the named fixture screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: CodexMobile-visual-review
+          path: ${{ runner.temp }}/codex-visual/*.png
+          if-no-files-found: error
+          retention-days: 7
+
   unsigned-ipa:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, '[ios-visual] ')
     runs-on: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer

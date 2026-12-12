@@ -1,11 +1,14 @@
 import CodexProtocol
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct ServerManagementView: View {
     @ObservedObject var model: WorkspaceModel
     @State private var editing: ServerProfile?
     @State private var showEditor = false
+    @State private var signInProfile: ServerProfile?
+    @State private var showSignIn = false
     @State private var remove: ServerProfile?
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
@@ -26,11 +29,16 @@ struct ServerManagementView: View {
                 }
                 ForEach(model.servers) { profile in
                     Button {
-                        model.switchServer(profile)
-                        dismiss()
+                        if profile.accountId != nil, (try? ServerProfiles.token(for: profile.id)) == nil {
+                            signInProfile = profile
+                            showSignIn = true
+                        } else {
+                            model.switchServer(profile)
+                            dismiss()
+                        }
                     } label: {
                         HStack(spacing: 12) {
-                            WorkspaceBadge(symbol: profile.isWebGateway ? "globe" : "server.rack")
+                            WorkspaceBadge(symbol: profile.accountId != nil ? "person.crop.circle" : profile.isWebGateway ? "globe" : "server.rack")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(profile.name).fontWeight(.medium).foregroundStyle(.primary)
                                 Text(profile.address).font(.caption).foregroundStyle(.secondary)
@@ -48,18 +56,36 @@ struct ServerManagementView: View {
                     .accessibilityAddTraits(profile.id == model.server?.id ? .isSelected : [])
                     .swipeActions {
                         Button("Remove", role: .destructive) { remove = profile }
-                        Button("Edit") { editing = profile; showEditor = true }.tint(.indigo)
+                        if profile.accountId == nil {
+                            Button("Edit") { editing = profile; showEditor = true }.tint(.indigo)
+                        }
                     }
                     .contextMenu {
-                        Button("Edit Server") { editing = profile; showEditor = true }
+                        if profile.accountId == nil {
+                            Button("Edit Server") { editing = profile; showEditor = true }
+                        } else if model.server?.id != profile.id {
+                            Button("Sign In Again") { signInProfile = profile; showSignIn = true }
+                        }
                         Button("Remove Server", role: .destructive) { remove = profile }
                     }
                 }
                 Section {
                     Button {
+                        signInProfile = nil
+                        showSignIn = true
+                    } label: { Label("Sign In to Bridge", systemImage: "person.badge.plus").frame(minHeight: 44) }
+                    .accessibilityIdentifier("account.add")
+                    Button {
                         editing = nil
                         showEditor = true
                     } label: { Label("Add Server", systemImage: "plus.circle.fill").frame(minHeight: 44) }
+                }
+                if let account = model.signedInAccount {
+                    Section {
+                        NavigationLink {
+                            AccountControlView(model: model, account: account)
+                        } label: { Label("Account & Devices", systemImage: "person.crop.circle") }
+                    }
                 }
                 if let profile = model.server {
                     Button("Disconnect from \(profile.name)") { model.switchServer(nil) }
@@ -67,6 +93,9 @@ struct ServerManagementView: View {
             }
             .navigationTitle("Servers")
             .doneToolbar()
+            .sheet(isPresented: $showSignIn) {
+                AccountSignInView(model: model, previous: signInProfile)
+            }
             .sheet(isPresented: $showEditor) {
                 ServerEditor(editing: editing) { name, address, token in
                     let profile = try model.saveServer(name: name, address: address, token: token, editing: editing)
@@ -83,11 +112,335 @@ struct ServerManagementView: View {
                     catch { self.error = error.localizedDescription }
                 }
             } message: {
-                Text("This removes the connection and its token from this device.")
+                Text("This deletes this connection, its local drafts, queued messages and token. It does not revoke server access.")
             }
         }
     }
 }
+
+private struct AccountSignInView: View {
+    @ObservedObject var model: WorkspaceModel
+    let previous: ServerProfile?
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var deviceName = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("https://bridge.example.com", text: $address)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityIdentifier("account.address")
+                    TextField("Username", text: $username)
+                        .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityIdentifier("account.username")
+                    SecureField("Password", text: $password)
+                        .textContentType(.password).privacySensitive().accessibilityIdentifier("account.password")
+                    TextField("Device Name", text: $deviceName).autocorrectionDisabled()
+                } header: {
+                    Text("Bridge Account")
+                } footer: {
+                    Text("Use an account created on your host. HTTPS is required. Only the device token is saved in Keychain.")
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+                Section {
+                    Button {
+                        busy = true
+                        error = nil
+                        Task {
+                            defer { busy = false; password = "" }
+                            do {
+                                try await model.signIn(address: address, username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                       password: password, deviceName: deviceName)
+                                dismiss()
+                            } catch { self.error = error.localizedDescription }
+                        }
+                    } label: {
+                        HStack {
+                            Label("Sign In", systemImage: "person.crop.circle.badge.checkmark")
+                            Spacer()
+                            if busy { ProgressView() }
+                        }
+                        .frame(minHeight: 40)
+                    }
+                    .disabled(address.isEmpty || username.isEmpty || password.isEmpty || deviceName.isEmpty)
+                    .accessibilityIdentifier("account.signin")
+                }
+            }
+            .disabled(busy)
+            .navigationTitle("Sign In to Bridge")
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(busy)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { password = ""; dismiss() }.disabled(busy)
+                }
+            }
+            .onAppear {
+                address = previous?.address ?? ""
+                username = previous?.name ?? ""
+                deviceName = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+            }
+        }
+    }
+}
+
+private extension AccountGroup {
+    var label: LocalizedStringKey {
+        switch self {
+        case .viewer: "Viewer"
+        case .developer: "Developer"
+        case .maintainer: "Maintainer"
+        }
+    }
+}
+
+private struct AccountControlView: View {
+    @ObservedObject var model: WorkspaceModel
+    let account: BridgeAccount
+    @State private var devices: [AccountDevice] = []
+    @State private var revoking: AccountDevice?
+    @State private var error: String?
+    @State private var busy = false
+
+    var body: some View {
+        List {
+            if account == model.signedInAccount {
+                Section {
+                    LabeledContent("Username", value: account.username)
+                    LabeledContent("Account Role") {
+                        Text(account.role == .admin ? "Administrator" : "Standard User")
+                    }
+                    LabeledContent("Permission Group") { Text(account.group.label) }
+                    LabeledContent("Workspace", value: account.workspace)
+                        .font(.footnote.monospaced()).textSelection(.enabled)
+                    NavigationLink {
+                        AccountPasswordView(model: model, account: account)
+                    } label: { Label("Change Password", systemImage: "key") }
+                    if account.role == .admin {
+                        NavigationLink {
+                            AccountUsersView(model: model, account: account)
+                        } label: { Label("Manage Accounts", systemImage: "person.2") }
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+                Section {
+                    if busy { ProgressView() }
+                    ForEach(devices) { device in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Label(device.name, systemImage: device.current ? "iphone" : "display")
+                                Spacer()
+                                if device.current { Text("This device").font(.caption).foregroundStyle(.secondary) }
+                            }
+                            LabeledContent("Authorized") {
+                                Text(Date(timeIntervalSince1970: TimeInterval(device.createdAt)), style: .date)
+                            }
+                            LabeledContent("Expires") {
+                                Text(Date(timeIntervalSince1970: TimeInterval(device.expiresAt)), style: .date)
+                            }
+                            Button(role: .destructive) { revoking = device } label: {
+                                Text(device.current ? "Sign Out and Revoke" : "Revoke").frame(minHeight: 36)
+                            }
+                            .buttonStyle(.borderless).disabled(busy)
+                        }
+                        .font(.subheadline).padding(.vertical, 4)
+                    }
+                } header: { Text("Authorized Devices") } footer: {
+                    Text("Revoking a device blocks further access. It does not delete server history or local drafts.")
+                }
+            } else { Text("Sign in again to manage this account.") }
+        }
+        .navigationTitle("Account & Devices")
+        .task(id: account.deviceId) { await reload() }
+        .refreshable { await reload() }
+        .confirmationDialog("Revoke this device?", isPresented: Binding(
+            get: { revoking != nil }, set: { if !$0 { revoking = nil } }
+        ), titleVisibility: .visible, presenting: revoking) { device in
+            Button("Revoke", role: .destructive) {
+                busy = true
+                Task {
+                    do {
+                        try await model.revokeDevice(device, current: account)
+                        busy = false
+                        if !device.current { await reload() }
+                    } catch { self.error = error.localizedDescription; busy = false }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { device in
+            Text(device.name + " · " + String(device.id.suffix(8)))
+        }
+    }
+
+    private func reload() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            devices = try await model.accountDevices(account)
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct AccountPasswordView: View {
+    @ObservedObject var model: WorkspaceModel
+    let account: BridgeAccount
+    @State private var current = ""
+    @State private var replacement = ""
+    @State private var repeatPassword = ""
+    @State private var error: String?
+    @State private var confirming = false
+    @State private var busy = false
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("Current Password", text: $current).textContentType(.password)
+                SecureField("New Password", text: $replacement).textContentType(.newPassword)
+                SecureField("Repeat New Password", text: $repeatPassword).textContentType(.newPassword)
+            } footer: { Text("The password must contain 12 to 256 UTF-8 bytes.") }
+            if let error { Text(error).foregroundStyle(.red) }
+            Button("Change Password", role: .destructive) { confirming = true }
+                .disabled(current.isEmpty || replacement.isEmpty || replacement != repeatPassword || current == replacement)
+            if busy { ProgressView() }
+        }
+        .privacySensitive()
+        .disabled(busy || model.signedInAccount != account)
+        .navigationTitle("Change Password")
+        .alert("Change password and sign out all devices?", isPresented: $confirming) {
+            Button("Change Password", role: .destructive) {
+                busy = true
+                Task {
+                    defer { current = ""; replacement = ""; repeatPassword = ""; busy = false }
+                    do { try await model.changeAccountPassword(current, replacement: replacement, current: account) }
+                    catch { self.error = error.localizedDescription }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("You will need to sign in again on every device, including this one.") }
+    }
+}
+
+private struct AccountUsersView: View {
+    @ObservedObject var model: WorkspaceModel
+    let account: BridgeAccount
+    @State private var users: [GatewayUser] = []
+    @State private var editing: GatewayUser?
+    @State private var error: String?
+    @State private var busy = false
+
+    var body: some View {
+        List {
+            if model.signedInAccount == account && account.role == .admin {
+                if busy { ProgressView() }
+                if let error { Text(error).foregroundStyle(.red) }
+                Section {
+                    ForEach(users) { user in
+                        Button { editing = user } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(user.username).font(.headline)
+                                    Text(user.workspace).font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle)
+                                }
+                                Spacer()
+                                if user.role == .admin { Text("Administrator").font(.caption) }
+                                else if !user.enabled { Text("Disabled").font(.caption) }
+                                else { Text(user.group.label).font(.caption) }
+                            }
+                            .frame(minHeight: 44)
+                        }
+                        .disabled(user.role == .admin || busy)
+                    }
+                } footer: {
+                    Text("Create accounts and assign workspaces on the host. Only standard users can be edited here.")
+                }
+            }
+        }
+        .navigationTitle("Manage Accounts")
+        .task { await reload() }
+        .refreshable { await reload() }
+        .sheet(item: $editing, onDismiss: { Task { await reload() } }) { user in
+            AccountUserEditor(model: model, account: account, user: user)
+        }
+    }
+
+    private func reload() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            users = try await model.accountUsers(account)
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct AccountUserEditor: View {
+    @ObservedObject var model: WorkspaceModel
+    let account: BridgeAccount
+    let user: GatewayUser
+    @Environment(\.dismiss) private var dismiss
+    @State private var group: AccountGroup = .viewer
+    @State private var enabled = false
+    @State private var error: String?
+    @State private var confirming = false
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Username", value: user.username)
+                    LabeledContent("Workspace", value: user.workspace)
+                    Toggle("Account Enabled", isOn: $enabled)
+                    Picker("Permission Group", selection: $group) {
+                        ForEach(AccountGroup.allCases, id: \.rawValue) { group in
+                            Text(group.label).tag(group)
+                        }
+                    }
+                } footer: {
+                    Text("Saving changes revokes every device for this account. Access is enforced by the host.")
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+                if busy { ProgressView() }
+            }
+            .disabled(busy || model.signedInAccount != account)
+            .navigationTitle("Edit Account").navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(busy)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { confirming = true }
+                        .disabled(busy || model.signedInAccount != account || (group == user.group && enabled == user.enabled))
+                }
+            }
+            .onAppear { group = user.group; enabled = user.enabled }
+            .alert("Update access and revoke all devices?", isPresented: $confirming) {
+                Button("Save", role: .destructive) {
+                    busy = true
+                    Task {
+                        defer { busy = false }
+                        do {
+                            try await model.updateAccountUser(user, group: group, enabled: enabled, current: account)
+                            dismiss()
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(user.username + " · " + (enabled ? group.rawValue : String(localized: "Disabled")))
+            }
+        }
+    }
+}
+
 
 private struct ServerEditor: View {
     let editing: ServerProfile?
@@ -163,6 +516,12 @@ struct ProjectView: View {
             Form {
                 if serverID.isEmpty {
                     Text("Connect a server to select a project.").foregroundStyle(.secondary)
+                } else if let account = model.signedInAccount {
+                    Section {
+                        Text(account.workspace).font(.footnote.monospaced()).textSelection(.enabled)
+                    } header: { Text("Workspace") } footer: {
+                        Text("The host restricts this account to its assigned workspace.")
+                    }
                 } else {
                     Section("Working Directory for New Conversations") {
                         if !model.gatewayWorkspaces.isEmpty {
@@ -626,6 +985,11 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    if let account = model.signedInAccount {
+                        NavigationLink {
+                            AccountControlView(model: model, account: account)
+                        } label: { Label("Account & Devices", systemImage: "person.crop.circle") }
+                    }
                     NavigationLink {
                         BridgeSettingsView(model: model)
                     } label: {

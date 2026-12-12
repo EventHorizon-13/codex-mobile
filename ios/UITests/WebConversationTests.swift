@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class WebConversationTests: XCTestCase {
@@ -118,5 +119,115 @@ final class WebConversationTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+// Focused checks on disposable simulators. No real host, model or user message.
+final class VisualReviewTests: XCTestCase {
+    @MainActor
+    func testPhoneConversationAndComposer() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = openFixture()
+        let history = app.buttons["chat.history"]
+        tap(history)
+        tap(app.buttons["thread.test-web-thread"])
+        let composer = verifyConversation(app)
+        XCTAssertLessThan(app.frame.width, app.frame.height)
+        XCTAssertTrue(history.isHittable)
+        capture("iphone-conversation")
+
+        tap(composer)
+        dismissKeyboardIntroduction(in: app)
+        composer.typeText("Add a test for whitespace.")
+        let send = app.buttons["composer.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 6))
+        XCTAssertTrue(send.isHittable && send.isEnabled)
+        XCTAssertTrue(app.buttons["composer.effort"].isHittable)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Expected the software keyboard")
+        XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 2, "Keyboard obscures Send")
+        XCTAssertLessThanOrEqual(composer.frame.maxY, keyboard.frame.minY + 2, "Keyboard obscures the draft")
+        capture("iphone-composer")
+    }
+
+    @MainActor
+    func testPadSplitConversation() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = openFixture()
+        XCTAssertGreaterThan(app.frame.width, app.frame.height, "Run on a landscape iPad")
+        let row = app.buttons["thread.test-web-thread"]
+        tap(row)
+        let composer = verifyConversation(app)
+        XCTAssertTrue(row.isHittable, "The selected thread must stay visible beside its conversation")
+        XCTAssertLessThanOrEqual(row.frame.maxX, composer.frame.minX, "History must not overlap chat")
+        XCTAssertGreaterThan(composer.frame.width, 300)
+        capture("ipad-split")
+    }
+
+    @MainActor
+    private func openFixture() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "--codex-ui-test-gateway"]
+        app.launchEnvironment["CODEX_UI_TEST_GATEWAY"] = "1"
+        app.launch()
+        tap(button(app, "管理服务器", "Manage Servers"))
+        tap(button(app, "添加服务器", "Add Server"))
+        let address = app.textFields["server.address"]
+        tap(address)
+        dismissKeyboardIntroduction(in: app)
+        address.typeText("http://localhost:49162")
+        let token = app.secureTextFields["server.token"]
+        tap(token)
+        token.typeText("test-enrollment")
+        let save = button(app, "保存", "Save")
+        tap(save)
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 8), .completed)
+        tap(button(app, "完成", "Done"))
+        return app
+    }
+
+    @MainActor
+    private func verifyConversation(_ app: XCUIApplication) -> XCUIElement {
+        let last = app.staticTexts["例如搜索 cafe 也能匹配 Café。"]
+        XCTAssertTrue(last.waitForExistence(timeout: 15))
+        XCTAssertTrue(last.isHittable, "The last paragraph must be visible above the input")
+        let composer = app.descendants(matching: .any)["composer.message"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        XCTAssertTrue(composer.isHittable)
+        XCTAssertLessThanOrEqual(last.frame.maxY, composer.frame.minY)
+        return composer
+    }
+
+    @MainActor
+    private func button(_ app: XCUIApplication, _ zh: String, _ en: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", zh, en)).firstMatch
+    }
+
+    @MainActor
+    private func tap(_ element: XCUIElement) {
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
+            object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, "Missing actionable element: \(element)")
+        element.tap()
+    }
+
+    @MainActor
+    private func dismissKeyboardIntroduction(in app: XCUIApplication) {
+        let proceed = button(app, "继续", "Continue")
+        if proceed.waitForExistence(timeout: 2), proceed.isHittable { proceed.tap() }
+    }
+
+    @MainActor
+    private func capture(_ name: String) {
+        let shot = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                 uniformTypeIdentifier: "public.png")
+        shot.name = name + ".png"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 }

@@ -2,18 +2,31 @@
 const { createServer } = require('node:http');
 const { WebSocketServer } = require('ws');
 
+const visualReview = process.env.CODEX_VISUAL_REVIEW === '1';
 const id = 'test-web-thread';
 const instance = 'test-instance';
-const cwd = '/fixture/project';
-const thread = { id, title: 'Existing conversation', cwd, model: 'go:model-a', status: { type: 'idle' } };
+const cwd = visualReview ? '/fixture/Notes' : '/fixture/project';
+const thread = { id, title: visualReview ? '改进笔记搜索' : 'Existing conversation', cwd, model: 'go:model-a', status: { type: 'idle' } };
 const user = (key, text) => ({ id: key, type: 'userMessage', content: [{ type: 'text', text }] });
 const assistant = (key, text) => ({ id: key, type: 'agentMessage', text });
 const turns = [{
   id: 'recent', status: 'completed', items: [user('question', 'Previous question'),
     assistant('answer', 'The Web history is shared.\n\n## Complete reply\n\nFinal paragraph from the previous reply.')],
 }];
+// Opt-in synthetic content for the visual check. Keep other fixture data unchanged.
+if (visualReview) {
+  turns[0].items = [
+    user('question', '如何让搜索忽略大小写和重音符号？'),
+    assistant('answer', [
+      '可以直接用 Foundation 的本地化搜索，不用先把整段文字转成小写。',
+      '## 筛选笔记',
+      '```swift\nlet matches = notes.filter {\n    $0.title.localizedStandardContains(query)\n}\n```',
+      '例如搜索 cafe 也能匹配 Café。',
+    ].join('\n\n')),
+  ];
+}
 const models = ['a', 'b'].map((suffix, index) => ({
-  id: 'go:model-' + suffix, model: 'go:model-' + suffix, displayName: 'Model ' + suffix.toUpperCase(),
+  id: 'go:model-' + suffix, model: 'go:model-' + suffix, displayName: visualReview ? 'Mock ' + suffix.toUpperCase() : 'Model ' + suffix.toUpperCase(),
   isDefault: index === 0, defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low', 'medium', 'high'].map(reasoningEffort => ({ reasoningEffort })),
 }));
 
@@ -62,7 +75,7 @@ server.on('connection', socket => {
       send({ thread: { ...thread, turns: payload.cursor
         ? [{ id: 'older', status: 'completed', items: [assistant('older-answer', 'Earlier message from Web.')] }]
         : turns },
-        nextCursor: payload.cursor ? null : 'earlier-page' });
+        nextCursor: payload.cursor || visualReview ? null : 'earlier-page' });
       break;
     case 'thread:select':
       send({ instanceId: instance, threadId: id, cwd });
