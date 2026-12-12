@@ -28,6 +28,7 @@ fn capabilities(app: &App, owner: bool) -> Value {
     json!({
         "protocolVersion":1,
         "workspace":workspace,
+        "attachments":crate::attachments::root(app.tenant_root.as_deref()).is_some(),
         "gitWrite":workspace && enabled("CODEX_MOBILE_GIT_WRITE"),
         "settings":settings,
         "providerModels":settings,
@@ -69,6 +70,7 @@ fn error(id: &Value, message: &str) -> Value {
 pub(crate) fn dispatch(
     app: Arc<App>,
     identity: Option<String>,
+    uploads: Arc<crate::attachments::Session>,
     frame: Value,
     results: &mpsc::Sender<Value>,
 ) {
@@ -87,7 +89,11 @@ pub(crate) fn dispatch(
         let answer = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let method = frame["method"].as_str().unwrap_or("");
-            let result = call(&app, identity.is_none(), method, &frame["params"]);
+            let result = if method.starts_with("mobile/attachments/") {
+                uploads.call(app.tenant_root.as_deref(), method, &frame["params"])
+            } else {
+                call(&app, identity.is_none(), method, &frame["params"])
+            };
             let action = method
                 .split('/')
                 .nth(1)
@@ -96,6 +102,7 @@ pub(crate) fn dispatch(
                         *name,
                         "capabilities"
                             | "devices"
+                            | "attachments"
                             | "files"
                             | "git"
                             | "config"

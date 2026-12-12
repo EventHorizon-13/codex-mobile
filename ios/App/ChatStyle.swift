@@ -3,12 +3,12 @@ import SwiftUI
 @MainActor struct ChatPalette {
     let scheme: ColorScheme
     var canvas: Color { Color(uiColor: .systemBackground) }
-    var sidebar: Color { Color(uiColor: .secondarySystemBackground) }
+    var sidebar: Color { canvas }
     var field: Color { Color(uiColor: .secondarySystemBackground) }
     var accent: Color { .accentColor }
     var hairline: Color { Color(uiColor: .separator).opacity(0.55) }
     var selection: Color { Color.primary.opacity(scheme == .dark ? 0.12 : 0.065) }
-    var userBubble: Color { Color(uiColor: .secondarySystemBackground) }
+    var userBubble: Color { scheme == .dark ? Color(red: 0.035, green: 0.19, blue: 0.29) : Color(red: 0.89, green: 0.95, blue: 1.0) }
     var userText: Color { .primary }
 }
 
@@ -73,15 +73,26 @@ struct ActionPill: ButtonStyle {
 
 struct ChatControlSurface<Outline: Shape>: ViewModifier {
     let shape: Outline
+    var tint: Color? = nil
+    var interactive = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var opaque
 
     func body(content: Content) -> some View {
         let palette = ChatPalette(scheme: scheme)
         if opaque {
-            content.background(palette.field, in: shape)
+            content.foregroundStyle(tint == nil ? Color.primary : Color.white)
+                .background(tint ?? palette.field, in: shape)
         } else if #available(iOS 26, *) {
-            content.glassEffect(.regular.interactive(), in: shape)
+            if let tint {
+                content.foregroundStyle(.white).glassEffect(.regular.tint(tint).interactive(), in: shape)
+            } else if interactive {
+                content.glassEffect(.regular.interactive(), in: shape)
+            } else {
+                content.glassEffect(.regular, in: shape)
+            }
+        } else if let tint {
+            content.foregroundStyle(.white).background(tint, in: shape)
         } else {
             content.background(.regularMaterial, in: shape)
                 .overlay { shape.stroke(palette.hairline, lineWidth: 0.75).allowsHitTesting(false) }

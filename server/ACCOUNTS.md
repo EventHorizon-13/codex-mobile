@@ -63,6 +63,14 @@ All HTTP operations use POST, application/json and Cache-Control: no-store. Exce
 
 Errors contain a fixed error code. WSS /codex uses the same bearer. mobile/capabilities includes accounts, accountId, username, role, group and workspaceRoot. Legacy device management is disabled in this mode. Keep client storage scoped by normalized endpoint and accountId, not mutable device labels.
 
+### History scope / 历史会话范围
+
+The account worker enforces an **exact** project root, not a prefix or a parent-directory match. It pins the server-side cwd on `thread/list` (including archived listings), filters every returned row against that root and validates `thread/read` by both ID and cwd. To hydrate turns, resume, fork, archive, unarchive, rename, delete, or send a turn, the worker first makes an internal metadata-only `thread/read` by ID. An unknown, mismatched or missing cwd or ID fails closed. A caller-provided resume cwd is **not** evidence of the source thread's project. No path or replayed history is accepted. The preflight is not an atomic lock against another process rewriting storage: the trusted dedicated app-server must be the only writer. Never point account workers at shared or desktop histories.
+
+For an existing **single-user** CLI history, run the ordinary native Bridge as the same trusted host user, using that user's intended Codex installation, HOME and CODEX_HOME. Its app-server supplies history directly; the file-tool workspace is not a history ACL. For example, request `thread/list` with `modelProviders: []`, `sourceKinds: ["cli","vscode","appServer"]` and no cwd, paginate archived and current threads separately, then use `thread/read`, `thread/turns/list` and `thread/resume` by ID. No import or shared home is necessary. Never give an untrusted person this single-user credential.
+
+账户模式仅允许独立用户自己的精确项目根目录。列表（含归档）逐行校验，按 ID 读取时核对服务端返回的目录和 ID；读取完整轮次、继续对话、分叉、归档和恢复等会先查原会话元数据，不能靠传新目录冒充原项目。要看原主机 CLI 历史，使用单用户模式和原主机用户的 Codex 环境，不要向多用户模式导入或共享历史目录。
+
 ## 中文操作与验收边界
 
 网关使用独立非 root 账号，只管理 SQLite 和认证，不启动 Codex。每个用户另有一个专用 Linux UID、独立 HOME、独立空白 CODEX_HOME、独立工作目录和自己的服务环境。每个目录权限 0700，Unix 套接字由该用户创建，父目录 0710、套接字 0660，网关通过专用组访问。双方由 Linux 内核校验对端 UID；不能在同一 UID 上伪装多个用户。管理员先在主机按上面命令登记用户、系统 UID、套接字和授权根目录，再分别启动网关和各用户实例。密码仅从受保护管道读取，不放入命令参数。身份绑定后不能直接切换到其他人的历史目录。
@@ -80,3 +88,6 @@ The check requires each phone to log in, open a live socket, match its assigned 
 This is not a local installation script. Do not run it on a developer workstation, a self-hosted runner, a shared host or a real account database. Its presence and syntax checks do not constitute a successful multi-UID run. Check the dedicated job result on the exact commit.
 
 该项只面向新的 GitHub 托管 Ubuntu 24.04 临时虚拟机，不在四架构矩阵里重复运行。真实用户和真实模型均不参与。检查两个测试用户各自登录、查看自己的合成记录和项目文件、内核拒绝跨用户读取、一方撤销后原连接断开且另一方仍可读取。当前仅静态检查脚本与工作流，必须以对应提交的 CI 实际结果为准。不要在日常电脑、共享服务器或正式用户库上执行。
+
+### Conversation attachments
+Set `CODEX_MOBILE_ATTACHMENTS=1` **only in the appropriate trusted worker's environment** to enable file uploads. A developer or maintainer may send one file (up to 10 MiB) from the system Files picker. Viewers cannot upload; the broker strips the capability and rejects upload RPCs. Each authenticated connection has an independent, short-lived buffer. Incomplete data is discarded on cancellation, disconnect or expiry. Finalized files are retained inside that worker's workspace, never in a broker-wide directory. See README.md for retention and quotas.

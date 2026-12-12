@@ -141,3 +141,37 @@ final class WorkspaceStorageTests: XCTestCase {
         XCTAssertThrowsError(try store.enqueue(tooBig, server: server, thread: "one"))
     }
 }
+
+@MainActor
+final class AttachmentRoutingTests: XCTestCase {
+    func testDocumentSurvivesQueueAndRetainsItsWebIdentity() async throws {
+        let file = AttachedFile(name: "预算表.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", data: Data([0x50, 0x4b, 0, 1]))
+        let draft = QueuedMessage(text: "Review", model: nil, effort: nil, document: file)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let server = UUID()
+        let store = LocalWorkspaceStore(directory: dir)
+        try store.enqueue(draft, server: server, thread: "test")
+        let restored = try XCTUnwrap(try store.queue(server: server, thread: "test").first)
+        XCTAssertEqual(restored.attachmentName, file.name)
+        let web = restored.webPayload(instance: "A", thread: "test")
+        let item = try XCTUnwrap(web["attachments"]?.array.first)
+        XCTAssertEqual(item["name"].string, file.name)
+        XCTAssertEqual(item["mimeType"].string, file.mimeType)
+        XCTAssertEqual(item["data"].string, file.data.base64EncodedString())
+        XCTAssertThrowsError(try restored.checkedNativeInput())
+        let input = try restored.checkedNativeInput(uploadedPath: "/root/.codex-mobile-attachments/42.xlsx")
+        XCTAssertTrue(input.contains { $0["text"].string?.contains("42.xlsx") == true })
+        XCTAssertFalse(input.contains { $0["type"].string == "image" })
+    }
+
+    func testTextFallbackAndLimits() async throws {
+        let text = AttachedFile(name: "notes.txt", mimeType: "text/plain", data: Data("测试".utf8))
+        let msg = QueuedMessage(text: "", model: nil, effort: nil, document: text)
+        XCTAssertTrue(try msg.checkedNativeInput().first?["text"].string?.contains("测试") == true)
+        let bad = AttachedFile(name: "../secret", mimeType: "text/plain", data: Data([1, 2]))
+        XCTAssertThrowsError(try bad.validate())
+        let huge = AttachedFile(name: "huge.bin", mimeType: "application/octet-stream", data: Data(count: AttachedFile.maximum + 1))
+        XCTAssertThrowsError(try huge.validate())
+    }
+}

@@ -122,6 +122,9 @@ pub(super) fn authorize(group: &str, root: &str, frame: &mut Value) -> Result<()
             }
             Ok(())
         }
+        "mobile/attachments/begin" if write => only(&["name", "size", "sha256"]),
+        "mobile/attachments/chunk" if write => only(&["id", "offset", "data"]),
+        "mobile/attachments/finish" | "mobile/attachments/cancel" if write => only(&["id"]),
         "turn/interrupt" if write => only(&["threadId", "turnId"]),
         "thread/archive" | "thread/unarchive" | "thread/compact/start" if write => {
             only(&["threadId"])
@@ -159,9 +162,31 @@ pub(super) fn capabilities(frame: &mut Value, context: &Value, root: &str) {
     }
     result["workspaceRoot"] = json!(root);
     result["devices"] = json!(false);
+    if !matches!(context["group"].as_str(), Some("developer" | "maintainer")) {
+        result["attachments"] = json!(false);
+    }
     if context["group"] != "maintainer" {
         for key in ["gitWrite", "settings", "settingsWrite", "providerModels"] {
             result[key] = json!(false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod attachment_policy_tests {
+    use super::*;
+    #[test]
+    fn attachment_methods_require_workspace_writers_and_server_generated_destinations() {
+        let mut response =
+            json!({"result":{"protocolVersion":1,"chatAdapter":false,"attachments":true}});
+        capabilities(&mut response, &json!({"group":"viewer"}), "/workspace");
+        assert_eq!(response["result"]["attachments"], false);
+        for op in ["begin", "chunk", "finish", "cancel"] {
+            let mut frame = json!({"method":format!("mobile/attachments/{op}"),"params":{}});
+            assert!(authorize("viewer", "/workspace", &mut frame).is_err());
+            assert!(authorize("developer", "/workspace", &mut frame).is_ok());
+            frame["params"]["path"] = json!("to-write");
+            assert!(authorize("maintainer", "/workspace", &mut frame).is_err());
         }
     }
 }

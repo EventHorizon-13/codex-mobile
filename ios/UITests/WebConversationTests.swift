@@ -21,9 +21,9 @@ final class WebConversationTests: XCTestCase {
         let save = app.buttons["Save"]
         save.tap()
         XCTAssertTrue(waitForGone(save), app.debugDescription)
-        app.buttons["Done"].tap()
+        app.buttons["server.done"].tap()
 
-        let history = app.buttons["chat.history"]
+        let history = app.buttons["chat.history"].firstMatch
         XCTAssertTrue(history.waitForExistence(timeout: 10))
         XCTAssertTrue(history.isHittable, app.debugDescription)
         history.tap()
@@ -129,12 +129,18 @@ final class VisualReviewTests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = openFixture()
-        let history = app.buttons["chat.history"]
+        let history = app.buttons["chat.history"].firstMatch
         tap(history)
-        tap(app.buttons["thread.test-web-thread"])
+        let row = app.buttons["thread.test-web-thread"]
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
+        XCTAssertTrue(row.isHittable)
+        capture("iphone-history")
+        tap(row)
         let composer = verifyConversation(app)
         XCTAssertLessThan(app.frame.width, app.frame.height)
         XCTAssertTrue(history.isHittable)
+        XCTAssertTrue(app.descendants(matching: .any)["chat.options"].firstMatch.isHittable)
+        XCTAssertTrue(app.descendants(matching: .any)["composer.actions"].firstMatch.isHittable)
         capture("iphone-conversation")
 
         tap(composer)
@@ -170,7 +176,7 @@ final class VisualReviewTests: XCTestCase {
     @MainActor
     private func openFixture() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "--codex-ui-test-gateway"]
+        app.launchArguments += ["-theme", "dark", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "--codex-ui-test-gateway"]
         app.launchEnvironment["CODEX_UI_TEST_GATEWAY"] = "1"
         app.launch()
         tap(button(app, "管理服务器", "Manage Servers"))
@@ -186,7 +192,18 @@ final class VisualReviewTests: XCTestCase {
         tap(save)
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
         XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 8), .completed)
-        tap(button(app, "完成", "Done"))
+        // The keyboard also exposes a localized Done. Target the server sheet only.
+        let finish = app.buttons["server.done"].firstMatch
+        tap(finish)
+        // During a nested-sheet transition XCTest can report a hittable
+        // toolbar item and still drop its tap. Retry only that same button.
+        let gone = NSPredicate(format: "exists == false")
+        let closing = XCTNSPredicateExpectation(predicate: gone, object: finish)
+        if XCTWaiter.wait(for: [closing], timeout: 4) != .completed && finish.exists {
+            tap(finish)
+            let dismissed = XCTNSPredicateExpectation(predicate: gone, object: finish)
+            XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 8), .completed)
+        }
         return app
     }
 

@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "拍照并将照片附到当前对话，只有点击发送后才会上传。";
+"NSMicrophoneUsageDescription" = "用麦克风听写可编辑的消息，录音只在本机处理。";
+"NSSpeechRecognitionUsageDescription" = "在本机将语音转换为文字，草稿不会自动发送。";
+"NSFaceIDUsageDescription" = "使用面容 ID 解锁 Codex Mobile。";
+"NSLocalNetworkUsageDescription" = "连接局域网内由你部署的 Codex 服务器。";

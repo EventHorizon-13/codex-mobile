@@ -533,7 +533,6 @@ fn targets() -> Targets {
 /// Construct only the host-approved /models probe. Never return credentials
 /// through JSON or use the provider's untrusted base URL without matching it.
 pub(crate) fn provider_target(id: &str) -> Checked<(Url, reqwest::header::HeaderMap)> {
-    use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION};
     if env::var("CODEX_MOBILE_SETTINGS").as_deref() != Ok("1") || !id_ok(id) {
         return Err("settings_disabled");
     }
@@ -546,10 +545,37 @@ pub(crate) fn provider_target(id: &str) -> Checked<(Url, reqwest::header::Header
         .get("model_providers")
         .and_then(|p| p.get(id))
         .ok_or("unknown_provider")?;
-    if !managed(t, &targets()) {
+    catalog_target(id, t, &targets())
+}
+
+// https://opencode.ai/docs/go/ and /docs/console/harnesses: Go and Zen
+// share a hostname but not a routing prefix. The public Go catalog lives
+// outside the OpenAI compatibility path and takes no credential.
+const GO_RESPONSES: &str = "https://opencode.ai/inference/go/openai/v1";
+const GO_MODELS: &str = "https://opencode.ai/inference/go/v1/models";
+fn is_go(url: &str) -> bool {
+    url == GO_RESPONSES || url.strip_suffix('/') == Some(GO_RESPONSES)
+}
+fn catalog_target(
+    id: &str,
+    t: &Item,
+    allowed: &Targets,
+) -> Checked<(Url, reqwest::header::HeaderMap)> {
+    use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION};
+    if !managed(t, allowed) {
         return Err("unapproved_endpoint");
     }
     let endpoint = t.get("base_url").and_then(Item::as_str).ok_or(INVALID)?;
+    if is_go(endpoint) {
+        // Never attach the host key or custom headers to this separate path.
+        return Ok((
+            Url::parse(GO_MODELS).map_err(|_| INVALID)?,
+            HeaderMap::new(),
+        ));
+    }
+    if id == "opencode-go" {
+        return Err("unapproved_endpoint");
+    }
     let url =
         Url::parse(&format!("{}/models", endpoint.trim_end_matches('/'))).map_err(|_| INVALID)?;
     let secret = |key: &str, prefix: &str| -> Checked<HeaderValue> {
@@ -763,6 +789,9 @@ fn update_provider(doc: &mut DocumentMut, p: &Value, allowed: &Targets) -> Check
         .ok_or(INVALID)?;
     let url = p["baseURL"].as_str().ok_or(INVALID)?;
     let vars = allowed.get(url).ok_or("unapproved_endpoint")?;
+    if key == "opencode-go" && !is_go(url) {
+        return Err("unapproved_endpoint");
+    }
     let env = p["envKey"]
         .as_str()
         .filter(|k| vars.iter().any(|v| v == k))
@@ -1115,5 +1144,35 @@ mod tests {
         assert!(dir.read("../config.toml").is_err());
         assert!(!f.0.join("SKILL.md").exists());
         assert!(moved.join("SKILL.md").exists());
+    }
+
+    #[test]
+    fn go_catalog_uses_public_endpoint_only_after_matching_host_approval() {
+        let base = "https://opencode.ai/inference/go/openai/v1";
+        let mut p = json!({"action":"provider","name":"OpenCode Go","id":"opencode-go","baseURL":base,"envKey":"GO_KEY"});
+        let mut doc = DocumentMut::new();
+        let zen = "https://opencode.ai/zen/v1";
+        let allow = Targets::from([
+            (base.into(), vec!["GO_KEY".into()]),
+            (zen.into(), vec!["ZEN_KEY".into()]),
+        ]);
+        assert_eq!(
+            update_provider(&mut doc, &p, &Targets::new()),
+            Err("unapproved_endpoint")
+        );
+        p["baseURL"] = json!(zen);
+        p["envKey"] = json!("ZEN_KEY");
+        assert_eq!(
+            update_provider(&mut doc, &p, &allow),
+            Err("unapproved_endpoint")
+        );
+        p["baseURL"] = json!(base);
+        p["envKey"] = json!("GO_KEY");
+        update_provider(&mut doc, &p, &allow).unwrap();
+        let target = &doc["model_providers"]["opencode-go"];
+        assert!(catalog_target("opencode-go", target, &Targets::new()).is_err());
+        let (url, headers) = catalog_target("opencode-go", target, &allow).unwrap();
+        assert_eq!(url.as_str(), "https://opencode.ai/inference/go/v1/models");
+        assert!(headers.is_empty());
     }
 }

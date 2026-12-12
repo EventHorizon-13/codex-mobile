@@ -9,7 +9,7 @@ let package = Package(
         .target(name: "CodexProtocol", path: "Protocol"),
         .systemLibrary(name: "CSQLite", path: "CSQLite", pkgConfig: "sqlite3", providers: [.apt(["libsqlite3-dev"])]),
         .target(name: "WorkspaceStorage", dependencies: ["CodexProtocol", .target(name: "CSQLite", condition: .when(platforms: [.linux]))],
-                path: "App", exclude: ["AppServerConnection.swift", "BridgeSettingsView.swift", "ChatDictation.swift", "ChatStyle.swift", "CodexMobileApp.swift",
+                path: "App", exclude: ["AttachmentPicker.swift", "AppServerConnection.swift", "BridgeSettingsView.swift", "ChatDictation.swift", "ChatStyle.swift", "CodexMobileApp.swift",
                     "ConversationView.swift", "ManagementViews.swift", "MessageRow.swift", "ServerProfiles.swift",
                     "WebGatewayConnection.swift", "WorkspaceModel.swift", "WorkspaceToolsView.swift", "WorkspaceView.swift"],
                 sources: ["LocalWorkspaceStore.swift"]),

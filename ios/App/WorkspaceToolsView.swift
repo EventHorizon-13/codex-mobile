@@ -8,7 +8,13 @@ struct WorkspaceToolsView: View {
     @ObservedObject var model: WorkspaceModel
     let root: String
     @Environment(\.dismiss) private var dismiss
-    @State private var mode = Mode.files
+    @State private var mode: Mode
+
+    init(model: WorkspaceModel, root: String, mode: Mode = .files) {
+        self.model = model
+        self.root = root
+        self._mode = State(initialValue: mode)
+    }
 
     var body: some View {
         let bridge = !model.usesWebGateway && model.mobileCapabilities["workspace"]?.boolean == true

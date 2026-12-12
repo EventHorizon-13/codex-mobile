@@ -79,3 +79,38 @@ flowchart LR
 
 - Markdown 支持完整闭合的 `$$` / `\\[...\\]` 公式块和常见行内数学定界符；LaTeX、Mermaid、HTML 围栏块可进入独立原生导航预览页，保留源代码。行内公式目前通过预览按钮查看，不宣称原生行内排版。
 - KaTeX 0.19.1 和 Mermaid 12.4.1 在构建期打包到 App，运行时无 CDN 依赖；Mermaid strict、KaTeX trust=false、限制输入及外部资源，HTML 采用禁用脚本的 sandbox iframe。Mermaid 12 上游面向 Safari 17.4+，旧 iOS 保留源码查看，渲染兼容性和真机视觉仍需验证。构建和单元测试以 Actions 实际结果为准。
+
+### Native visual reference follow-up
+
+The updated reference is a dark-first iPhone conversation with an edge-to-edge
+transcript, floating compact header, bottom composer, and frosted anchored menus.
+iPad keeps a real split layout. Navigation, composer, popovers, and model /
+approval controls should use native iOS 26 glass where appropriate; older iOS
+and Reduce Transparency retain readable controls. The supplied screenshots are
+private references, not app resources or CI fixtures.
+
+Acceptance checks for this pass (not completion claims):
+
+- Phone: the history control is actionable and opens the real host conversation
+  list; reopening a CLI conversation restores its transcript without inserting
+  a duplicate. Scope, loading, genuinely empty results, and errors are distinct.
+- Composer: pick a test photo and a file, show both in the draft, remove one or
+  send both explicitly. Unsupported host workflows fail visibly and keep the
+  draft. Nothing is uploaded merely by opening a picker.
+- Dictation: microphone is an explicit action; test on a supported iPhone
+  offline, verify editable transcript and stop/cancel, then deny permission and
+  confirm typed composition still works. Simulator results do not prove this.
+- Visual review: verify phone conversation/menus and tablet split with
+  synthetic content before declaring the layout ready.
+
+Model routes are part of the same acceptance pass. The host's built-in OpenAI
+Codex authentication, OpenCode Go, and administrator-configured compatible
+services must be distinguishable. Verify the chosen provider as well as model
+ID: a configured provider's catalog, a new conversation using its selected
+route, and streamed output through that route. Duplicate model IDs across
+providers must not collapse into one route. Report explicit incompatibility
+rather than silently falling back or assuming an existing session can resume
+under a different provider. Synthetic traffic proves routing only; do not
+claim that a real account, subscription, or model is available from that test.
+References: [Codex App Server](https://learn.chatgpt.com/docs/app-server),
+[OpenCode Go](https://opencode.ai/docs/go/).

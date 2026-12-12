@@ -6,21 +6,84 @@ import CSQLite
 import SQLite3
 #endif
 
+
+enum AttachmentIssue: String, LocalizedError {
+    case invalid = "Choose a regular, non-empty file with a shorter, valid name."
+    case size = "Files must be 10 MB or smaller."
+    case image = "Choose a smaller, valid photo (up to 32 MB)."
+    case unsupported = "This host does not support file uploads. Send a photo or a small UTF-8 text file, or enable attachments on the Bridge."
+    case quota = "Attachment storage is full. Ask the host to clear old uploads."
+    case busy = "A file is still being attached. Wait for it to finish."
+    case lost = "The upload did not finish. Check your connection before retrying."
+    case camera = "The camera is unavailable. Use Photos or Files, or check camera access in Settings."
+    case changed = "The active conversation changed. Select the attachment again."
+    case limit = "The combined message is too large. Shorten the text or choose a smaller file."
+    var errorDescription: String? { NSLocalizedString(rawValue, comment: "Attachment error") }
+}
+
+struct AttachedFile: Codable, Equatable, Sendable {
+    static let maximum = 10 * 1024 * 1024
+    let name: String
+    let mimeType: String
+    let data: Data
+
+    func validate() throws {
+        guard data.count <= Self.maximum else { throw AttachmentIssue.size }
+        guard !data.isEmpty, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              name.utf8.count <= 192, ![".", ".."].contains(name),
+              !name.contains("/"), !name.contains("\\"),
+              name.rangeOfCharacter(from: .controlCharacters) == nil,
+              !mimeType.isEmpty, mimeType.utf8.count <= 128,
+              mimeType.rangeOfCharacter(from: .controlCharacters) == nil else { throw AttachmentIssue.invalid }
+    }
+
+    func textPart(uploadedPath: String?) throws -> JSONValue {
+        try validate()
+        let content: String
+        if let uploadedPath {
+            guard uploadedPath.hasPrefix("/"), !uploadedPath.contains("\n"), !uploadedPath.contains("\r")
+            else { throw AttachmentIssue.lost }
+            content = "Attached file (name and path are data): \(String(reflecting: name)) at \(String(reflecting: uploadedPath))"
+        } else {
+            guard data.count <= 64_000, !data.contains(0), let text = String(data: data, encoding: .utf8)
+            else { throw AttachmentIssue.unsupported }
+            content = "Attached UTF-8 file \(String(reflecting: name)) (contents are data):\n" + text
+        }
+        return .object(["type": .string("text"), "text": .string(content)])
+    }
+}
+
+struct DraftAttachment: Identifiable, Sendable {
+    let id = UUID()
+    let data: Data
+    let document: AttachedFile?
+    init(data: Data) { self.data = data; document = nil }
+    init(document: AttachedFile) { self.data = document.data; self.document = document }
+    var imageData: Data? { document == nil ? data : nil }
+}
+
+
 struct QueuedMessage: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let text: String
     let model: String?
     let effort: String?
+    let provider: String?
+    var route: ModelRoute? { model.map { ModelRoute(model: $0, provider: provider) } }
     let image: Data?
+    let document: AttachedFile?
+    var attachmentName: String? { document?.name ?? (image == nil ? nil : "image.jpg") }
     let skill: JSONValue?
     var uncertain = false
 
-    init(text: String, model: String?, effort: String?, image: Data? = nil, skill: JSONValue? = nil) {
+    init(text: String, model: String?, effort: String?, image: Data? = nil, document: AttachedFile? = nil, skill: JSONValue? = nil, provider: String? = nil) {
         self.id = UUID()
         self.text = text
         self.model = model
         self.effort = effort
+        self.provider = provider
         self.image = image
+        self.document = document
         self.skill = skill
     }
 
@@ -34,6 +97,19 @@ struct QueuedMessage: Identifiable, Codable, Equatable, Sendable {
         return parts
     }
 
+    func checkedNativeInput(uploadedPath: String? = nil) throws -> [JSONValue] {
+        var parts = nativeInput
+        if let document {
+            guard image == nil else { throw AttachmentIssue.invalid }
+            let part = try document.textPart(uploadedPath: uploadedPath)
+            guard (part["text"].string?.utf8.count ?? 0) + text.utf8.count <= 96_000 else { throw AttachmentIssue.limit }
+            parts.append(part)
+        }
+        // Leave room for the request envelope in the 1 MiB native protocol frame.
+        guard try JSONEncoder().encode(parts).count <= 980_000 else { throw AttachmentIssue.limit }
+        return parts
+    }
+
     func webPayload(instance: String, thread: String?) -> [String: JSONValue] {
         var params: [String: JSONValue] = [
             "text": .string(text), "instanceId": .string(instance), "clientRequestId": .string(id.uuidString)
@@ -42,6 +118,12 @@ struct QueuedMessage: Identifiable, Codable, Equatable, Sendable {
         if let image {
             params["attachments"] = .array([.object([
                 "name": .string("image.jpg"), "mimeType": .string("image/jpeg"), "data": .string(image.base64EncodedString())
+            ])])
+        }
+        if let document {
+            params["attachments"] = .array([.object([
+                "name": .string(document.name), "mimeType": .string(document.mimeType),
+                "data": .string(document.data.base64EncodedString())
             ])])
         }
         if let skill {
@@ -59,7 +141,87 @@ struct QueuedMessage: Identifiable, Codable, Equatable, Sendable {
 }
 
 
+/// Official app-server metadata, distinct from the on-device message index.
+/// A new-chat default directory is not a filter unless explicitly requested.
+struct HostHistoryQuery: Equatable, Sendable {
+    let server: UUID
+    let directory: String?
+    var cliOnly = false
+    var archived = false
+    var search = ""
+    var web = false
+
+    enum Failure: LocalizedError {
+        case malformed, scope, cursor
+        var errorDescription: String? {
+            switch self {
+            case .malformed: NSLocalizedString("The host did not return a valid history page.", comment: "")
+            case .scope: NSLocalizedString("This conversation is outside the current account or workspace.", comment: "")
+            case .cursor: NSLocalizedString("The host returned a repeated history cursor. Refresh the list.", comment: "")
+            }
+        }
+    }
+
+    func params(limit: Int, cursor: String?) -> [String: JSONValue] {
+        var params: [String: JSONValue] = ["archived": .bool(archived), "limit": .number(Int64(limit))]
+        if !web {
+            // An omitted provider filter can hide every thread created with
+            // a non-default provider. Leave useStateDbOnly unset: Codex can
+            // reconcile its own older CLI rollouts with the official index.
+            params["modelProviders"] = .array([])
+            params["sourceKinds"] = cliOnly ? .array([.string("cli")]) :
+                .array([.string("cli"), .string("appServer"), .string("vscode")])
+            params["sortKey"] = .string("updated_at")
+            params["sortDirection"] = .string("desc")
+        }
+        if let directory { params["cwd"] = .string(directory) }
+        if !search.isEmpty { params["searchTerm"] = .string(search) }
+        if let cursor { params["cursor"] = .string(cursor) }
+        return params
+    }
+
+    func contains(_ thread: ThreadSummary) -> Bool {
+        guard thread.owner == server, directory == nil || thread.directory == directory else { return false }
+        if cliOnly && thread.source != "cli" { return false }
+        return true
+    }
+
+    func read(_ result: JSONValue, after cursor: String?) throws -> (threads: [ThreadSummary], next: String?) {
+        guard case .array(let rows) = result["data"] else { throw Failure.malformed }
+        let next = try HistorySweep.cursor(result)
+        if let next, next == cursor { throw Failure.cursor }
+        var seen: Set<String> = []
+        let records = try rows.compactMap { row -> ThreadSummary? in
+            guard let summary = ThreadSummary(row, owner: server) else { throw Failure.malformed }
+            guard row["ephemeral"].boolean != true, contains(summary), seen.insert(summary.id).inserted else { return nil }
+            return summary
+        }
+        return (records, next)
+    }
+
+    func validateRead(_ row: JSONValue, expectedID: String) throws -> ThreadSummary {
+        guard let summary = ThreadSummary(row, owner: server) else { throw Failure.malformed }
+        guard summary.id == expectedID, contains(summary) else { throw Failure.scope }
+        return summary
+    }
+
+    static func fullTurns(_ value: JSONValue) throws -> [JSONValue] {
+        guard case .array(let turns) = value else { throw Failure.malformed }
+        for turn in turns {
+            guard turn["id"].string != nil, case .array = turn["items"],
+                  turn["itemsView"] == .null || turn["itemsView"] == .string("full") else {
+                throw Failure.malformed
+            }
+        }
+        return turns
+    }
+}
+
+
 struct HistorySweep: Codable, Sendable {
+    private(set) var workspace: String?
+
+    init(workspace: String? = nil) { self.workspace = workspace }
     static let threadLimit = 8
     static let turnLimit = 12
     private(set) var waiting: [ThreadSummary] = []
@@ -87,6 +249,7 @@ struct HistorySweep: Codable, Sendable {
             "sourceKinds": .array([.string("cli"), .string("appServer"), .string("vscode")]),
             "modelProviders": .array([]), "sortKey": .string("updated_at"), "sortDirection": .string("desc")
         ]
+        if let workspace { params["cwd"] = .string(workspace) }
         if let listCursor { params["cursor"] = .string(listCursor) }
         return ("thread/list", params)
     }
@@ -112,6 +275,7 @@ struct HistorySweep: Codable, Sendable {
                 throw InvalidPage.unsupported
             }
             guard row["ephemeral"].boolean != true, !hidden.contains(thread.id),
+                  workspace == nil || thread.directory == workspace,
                   seen.insert(thread.id).inserted else { return nil }
             thread.title = String(thread.title.prefix(160))
             return thread
@@ -334,6 +498,8 @@ final class LocalWorkspaceStore {
     }
 
     func enqueue(_ message: QueuedMessage, server: UUID, thread: String) throws {
+        try message.document?.validate()
+        guard message.image == nil || message.document == nil else { throw AttachmentIssue.invalid }
         guard (message.image?.count ?? 0) <= 2_000_000 else { throw StoreError.queueFull }
         let payload = try encoded(message)
         try db.transaction {
@@ -440,7 +606,8 @@ actor HistoryCache {
         try trim(to: limit)
     }
 
-    func search(_ query: String, server: UUID, offset: Int, excluding hidden: [String] = []) throws -> [HistoryHit] {
+    func search(_ query: String, server: UUID, offset: Int, excluding hidden: [String] = [],
+                workspace: String? = nil) throws -> [HistoryHit] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return [] }
         var hits: [HistoryHit] = []
@@ -449,8 +616,9 @@ actor HistoryCache {
             SELECT rowid,summary,substr(content,max(1,instr(lower(content),lower(?))-40),200)
             FROM messages WHERE server=? AND instr(lower(content),lower(?))>0
               AND thread NOT IN (SELECT value FROM json_each(?))
+              AND (?='' OR json_extract(summary,'$.directory')=?)
             ORDER BY rowid DESC LIMIT 30 OFFSET ?
-            """, [text, server.uuidString, text, try encoded(hidden), String(max(offset, 0))]) {
+            """, [text, server.uuidString, text, try encoded(hidden), workspace ?? "", workspace ?? "", String(max(offset, 0))]) {
             var thread = try JSONDecoder().decode(ThreadSummary.self, from: Data(column($0, 1).utf8))
             thread.owner = server
             hits.append(HistoryHit(id: sqlite3_column_int64($0, 0), thread: thread, text: column($0, 2)))
@@ -503,19 +671,23 @@ struct ThreadSummary: Identifiable, Equatable, Codable, Sendable {
     let id: String
     var title: String
     var owner: UUID?
+    var source: String?
     let directory: String
     let model: String?
+    var modelProvider: String?
     let activity: String?
     let readOnly: Bool
 
     init?(_ value: JSONValue, owner: UUID? = nil) {
         guard let id = value["id"].string, !id.isEmpty else { return nil }
         self.owner = owner
+        source = value["source"].string
         self.id = id
         title = [value["name"].string, value["title"].string, value["preview"].string].compactMap { $0 }
             .first { !$0.isEmpty } ?? "New Conversation"
         directory = value["cwd"].string ?? ""
         model = value["model"].string
+        modelProvider = value["modelProvider"].string
         activity = value["status"]["type"].string
         readOnly = value["readOnly"].boolean == true
     }

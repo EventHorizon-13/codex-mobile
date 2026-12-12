@@ -39,9 +39,17 @@ def mock():
             result = {"userAgent": "fixture", "testUid": os.geteuid(), "home": str(home)}
         elif method == "thread/list":
             require(frame["params"]["cwd"] == str(home / "project"), "workspace not pinned")
-            result = {"data": [{"id": identity, "preview": local.read_text()}]}
+            result = {"data": [{"id": identity, "cwd": str(Path.cwd()), "preview": local.read_text()},
+                               {"id": "elsewhere", "cwd": str(home / "other"), "preview": "out of scope"}]}
         elif method == "thread/read":
             target = frame["params"]["threadId"]
+            if target == "elsewhere":
+                # Same UID, wrong project. A missing cwd check must not leak it
+                # or forward a resume carrying a replacement in-scope cwd.
+                response["result"] = {"thread": {"id": target, "cwd": str(home / "other"),
+                                                 "preview": "out of scope"}}
+                print(json.dumps(response), flush=True)
+                continue
             require(target in ("alice", "bob"), "bad synthetic thread")
             # No mock authorization shortcut: an attempted cross-read must
             # actually reach the kernel and fail with PermissionError.
@@ -50,7 +58,15 @@ def mock():
             except PermissionError:
                 response["error"] = {"code": -32099, "message": "fixture_os_denied"}
             else:
-                result = {"thread": {"id": target, "preview": text}}
+                result = {"thread": {"id": target, "cwd": str(Path.cwd()), "preview": text}}
+        elif method in ("thread/resume", "thread/turns/list"):
+            require(frame["params"]["threadId"] == identity, "out-of-scope operation reached Codex")
+            if method == "thread/resume":
+                require(identity == "alice" and frame["params"]["cwd"] == str(Path.cwd()),
+                        "invalid resume")
+                result = {"thread": {"id": identity, "cwd": str(Path.cwd()), "preview": local.read_text()}}
+            else:
+                result = {"data": [{"id": "turn-" + identity}]}
         else:
             raise RuntimeError("unexpected method reached the synthetic Codex process")
         if "error" not in response:
@@ -121,16 +137,24 @@ def check():
             require(caps["accounts"] and caps["accountId"] == logins[name]["accountId"],
                     "gateway context mismatched worker")
             own = call(ws, "thread/list")["result"]["data"]
-            require(own == [{"id": name, "preview": "only-" + name}], "mixed session list")
+            require(own == [{"id": name, "cwd": logins[name]["workspace"], "preview": "only-" + name}], "mixed session list")
             entry = call(ws, "thread/read", threadId=name)["result"]["thread"]
             require(entry == own[0], "cannot read own history")
+            page = call(ws, "thread/turns/list", threadId=name, itemsView="full")
+            require(page["result"]["data"] == [{"id": "turn-" + name}], "wrong turn history")
+            for method in ("thread/read", "thread/turns/list", "thread/resume"):
+                denied = call(ws, method, threadId="elsewhere")
+                require(denied["error"]["message"] == "forbidden", "same UID, wrong cwd accepted")
+            if name == "alice":
+                reopened = call(ws, "thread/resume", threadId=name, excludeTurns=True)
+                require(reopened["result"]["thread"] == own[0], "cannot resume own thread")
             read = call(ws, "mobile/files/read", cwd=logins[name]["workspace"], path="note")
             content = base64.b64decode(read["result"]["dataBase64"]).decode().strip()
             require(content == "fixture-" + name, "wrong own file")
         for name, target in [("alice", "bob"), ("bob", "alice")]:
             ws = sockets[name]
             denied = call(ws, "thread/read", threadId=target)
-            require(denied["error"]["message"] == "fixture_os_denied", "kernel did not isolate users")
+            require(denied["error"]["code"] == -32099 and "fixture_os_denied" not in str(denied), "kernel did not isolate users")
             out_of_scope = call(ws, "mobile/files/read", cwd=logins[target]["workspace"], path="note")
             require(out_of_scope["error"]["message"] == "forbidden", "wrong workspace accepted")
         require(call(bob, "thread/start")["error"]["message"] == "forbidden", "viewer could write")

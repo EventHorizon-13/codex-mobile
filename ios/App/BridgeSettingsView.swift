@@ -429,8 +429,11 @@ private struct BridgeDetail: View {
 
     private var choices: [String] {
         if let ids = probedModels[defaultProvider] { return ids }
-        guard defaultProvider == snapshot["defaultProvider"].string, !isAdapter else { return [] }
-        return Array(Set(model.availableModels.compactMap { $0["model"].string })).sorted()
+        guard !isAdapter else { return [] }
+        return Array(Set(model.availableModels.compactMap { entry -> String? in
+            guard let route = ModelRoute(entry), route.provider == defaultProvider else { return nil }
+            return route.model
+        })).sorted()
     }
 
     @ViewBuilder private var providers: some View {
@@ -459,6 +462,17 @@ private struct BridgeDetail: View {
             }
             TextField("Context window", text: $window).keyboardType(.numberPad)
             if writable && !isAdapter {
+                Button("Use in this conversation") {
+                    let route = ModelRoute(model: modelID, provider: defaultProvider)
+                    do {
+                        try model.providerRoutes.validate(route, threadProvider: model.selected?.modelProvider,
+                                                          existing: model.selected != nil)
+                        model.chooseRoute(route, effort: effort.isEmpty ? nil : effort)
+                        error = nil
+                        note = "Changes saved"
+                    } catch { self.error = LocalizedStringKey(error.localizedDescription) }
+                }
+                .disabled(modelID.isEmpty || model.running || model.busy || model.loadingThread)
                 Button("Set as Default") {
                     let size: JSONValue = Int64(window).map { .number($0) } ?? .null
                     confirmConfig(["action": .string("default"), "id": .string(defaultProvider),
@@ -506,7 +520,11 @@ private struct BridgeDetail: View {
                 if let env = entry["envKey"].string { LabeledContent("Key reference", value: env) }
                 if model.mobileCapabilities["providerModels"]?.boolean == true {
                     Button("Connection Test") {
-                        confirm("Connection Test", "Request this provider’s model list with the approved host credentials? This does not verify tool support.",
+                        let isPublic = isGoEndpoint(entry["baseURL"].string ?? "")
+                        let detail: LocalizedStringKey = isPublic
+                            ? "Request the public Go catalog without credentials? This does not validate your subscription."
+                            : "Request this provider’s model list with the approved host credentials? This does not verify tool support."
+                        confirm("Connection Test", detail,
                                 "Connection Test", "mobile/providers/models", ["id": .string(id)])
                     }
                 }
@@ -665,6 +683,11 @@ private struct BridgeDetail: View {
     }
 }
 
+private func isGoEndpoint(_ url: String) -> Bool {
+    let api = "https://opencode.ai/inference/go/openai/v1"
+    return url == api || url == api + "/"
+}
+
 private struct ProviderDraft: Identifiable {
     struct Header: Identifiable {
         let id = UUID()
@@ -698,7 +721,7 @@ private struct ProviderEditor: View {
     private var variables: [String] { targets[draft.url] ?? [] }
     private var valid: Bool {
         !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            !draft.key.isEmpty && variables.contains(draft.env) &&
+            !draft.key.isEmpty && (draft.key != "opencode-go" || isGoEndpoint(draft.url)) && variables.contains(draft.env) &&
             Set(draft.headers.map { $0.key.lowercased() }).count == draft.headers.count &&
             draft.headers.allSatisfy { !$0.key.isEmpty && variables.contains($0.variable) }
     }
@@ -730,6 +753,10 @@ private struct ProviderEditor: View {
                     Text("Responses API")
                 } footer: {
                     Text("Use a host-approved HTTPS endpoint and an environment variable name, never the API key itself.")
+                }
+                if draft.key == "opencode-go" && !isGoEndpoint(draft.url) {
+                    Text("OpenCode Go requires host approval for https://opencode.ai/inference/go/openai/v1.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Host-approved headers") {
                     ForEach($draft.headers) { $item in
@@ -776,7 +803,10 @@ private struct ProviderEditor: View {
     private func preset(_ label: String, _ id: String, _ host: String) {
         draft.key = id
         draft.name = label
-        select(targets.keys.sorted().first { URL(string: $0)?.host == host } ?? "")
+        select(targets.keys.sorted().first { url in
+            if id == "opencode-go" { return isGoEndpoint(url) }
+            return URL(string: url)?.host == host
+        } ?? "")
     }
 }
 

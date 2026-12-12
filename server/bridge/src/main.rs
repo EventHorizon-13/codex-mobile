@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod accounts;
+mod attachments;
 mod auth;
 mod chat_adapter;
 mod devices;
@@ -272,6 +273,7 @@ async fn start_worker(app: Arc<App>) -> io::Result<mpsc::Sender<Event>> {
         let mut router = Router::default();
         let (responses, mut local) = mpsc::channel(8);
         let mut identity = None;
+        let mut uploads = Arc::new(attachments::Session::default());
         let mut client: Option<(u64, mpsc::Sender<Value>)> = None;
         loop {
             let actions = tokio::select! {
@@ -280,11 +282,12 @@ async fn start_worker(app: Arc<App>) -> io::Result<mpsc::Sender<Event>> {
                 event = rx.recv() => match event {
                     Some(Event::Attach(id, sender,device)) => {
                         identity=device;
+                        uploads=Arc::new(attachments::Session::default());
                         router.attach(id); client = Some((id, sender)); vec![]
                     }
                     Some(Event::Detach(id)) => {
                         router.detach(id);
-                        if client.as_ref().is_some_and(|(current, _)| *current == id) { client = None; }
+                        if client.as_ref().is_some_and(|(current, _)| *current == id) { client = None; uploads=Arc::new(attachments::Session::default()); }
                         vec![]
                     }
                     Some(Event::Frame(id, frame)) => router.handle_client(id, frame),
@@ -314,9 +317,13 @@ async fn start_worker(app: Arc<App>) -> io::Result<mpsc::Sender<Event>> {
             let mut failed = false;
             for action in actions {
                 match action {
-                    Action::Local(frame) => {
-                        rpc::dispatch(app.clone(), identity.clone(), frame, &responses)
-                    }
+                    Action::Local(frame) => rpc::dispatch(
+                        app.clone(),
+                        identity.clone(),
+                        uploads.clone(),
+                        frame,
+                        &responses,
+                    ),
                     Action::Up(frame) => {
                         let mut line = frame.to_string();
                         line.push('\n');

@@ -47,10 +47,12 @@
 	</dict>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock Codex Mobile with Face ID.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo and attach it to this conversation. It is uploaded only when you tap Send.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate a Codex message with your microphone.</string>
+	<string>Use the microphone to dictate an editable message. Audio stays on this device.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Transcribe your voice into the message field on this device.</string>
+	<string>Convert speech to text on this device. Your draft is not sent automatically.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to your self-hosted Codex server on the local network.</string>
 	<key>UIApplicationSceneManifest</key>

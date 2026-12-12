@@ -1,5 +1,6 @@
 //! This module never switches identity or starts a worker as another user.
 //! Linux services must already have distinct OS identities assigned by the operator.
+mod history;
 use super::{policy, valid_path, Result};
 use crate::{App, Event, FRAME_LIMIT, IO_TIMEOUT};
 use futures_util::{SinkExt, StreamExt};
@@ -209,29 +210,35 @@ async fn session(app: Arc<App>, socket: UnixStream) -> Result<()> {
         .send(Event::Attach(id, down, identity))
         .await
         .map_err(|_| DENY)?;
-    let connected=async{
-        send(&mut pipe,json!({"ready":true,"protocol":1,"workspace":root})).await?;
-        loop{
-            tokio::select!{
-                message=pipe.next()=>{
-                    let line=message.ok_or(DENY)?.map_err(|_|DENY)?;
-                    let mut frame:Value=serde_json::from_str(&line).map_err(|_|DENY)?;
-                    if policy::authorize(group,root,&mut frame).is_err(){
-                        if let Some(id)=frame.get("id").filter(|v|v.is_string()||v.is_number()){
-                            send(&mut pipe,json!({"id":id,"error":{"code":-32003,"message":"forbidden"}})).await?;
+    use history::{History, Route};
+    let mut history = History::default();
+    let connected = async {
+        send(&mut pipe, json!({"ready":true,"protocol":1,"workspace":root})).await?;
+        loop {
+            let route = tokio::select! {
+                message = pipe.next() => {
+                    let line = message.ok_or(DENY)?.map_err(|_| DENY)?;
+                    let mut frame: Value = serde_json::from_str(&line).map_err(|_| DENY)?;
+                    if policy::authorize(group, root, &mut frame).is_err() {
+                        if let Some(id) = frame.get("id").filter(|v| v.is_string() || v.is_number()) {
+                            send(&mut pipe, json!({"id":id,"error":{"code":-32003,"message":"forbidden"}})).await?;
                         }
                         continue;
                     }
-                    timeout(IO_TIMEOUT,worker.send(Event::Frame(id,frame))).await.map_err(|_|DENY)?.map_err(|_|DENY)?;
+                    history.request(frame)
                 },
-                response=incoming.recv()=>{
-                    let mut frame=response.ok_or(DENY)?;
-                    policy::capabilities(&mut frame,&context,root);
-                    send(&mut pipe,frame).await?;
+                response = incoming.recv() => history.response(response.ok_or(DENY)?, root)
+            };
+            match route {
+                Route::Disconnect => return Err(DENY),
+                Route::Worker(frame) => timeout(IO_TIMEOUT,worker.send(Event::Frame(id,frame)))
+                    .await.map_err(|_| DENY)?.map_err(|_| DENY)?,
+                Route::Phone(mut frame) => {
+                    policy::capabilities(&mut frame, &context, root);
+                    send(&mut pipe, frame).await?;
                 }
             }
         }
-        #[allow(unreachable_code)] Ok::<(),&'static str>(())
     }.await;
     let _ = timeout(IO_TIMEOUT, worker.send(Event::Detach(id))).await;
     connected

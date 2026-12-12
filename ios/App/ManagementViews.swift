@@ -92,7 +92,11 @@ struct ServerManagementView: View {
                 }
             }
             .navigationTitle("Servers")
-            .doneToolbar()
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("server.done")
+                }
+            }
             .sheet(isPresented: $showSignIn) {
                 AccountSignInView(model: model, previous: signInProfile)
             }
@@ -596,32 +600,60 @@ struct ModelsView: View {
     @State private var loading = false
     @State private var query = ""
     @State private var includeHidden = false
+    @State private var scope: String?
 
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
     private var selected: JSONValue? {
-        models.first { $0["model"].string == model.preferredModel } ?? model.selectedCatalogModel
+        models.first { ModelRoute($0) == model.selectedRoute } ?? model.selectedCatalogModel
     }
     private var levels: [String] {
         selected?["supportedReasoningEfforts"].array.compactMap { $0["reasoningEffort"].string } ?? []
     }
-    private var modelIDs: [String] {
+    private var modelIDs: [ModelRoute] {
         models.compactMap { entry in
-            guard let id = entry["model"].string else { return nil }
+            guard let route = ModelRoute(entry) else { return nil }
+            let id = route.model
             let title = entry["displayName"].string ?? id
             return query.isEmpty || id.localizedCaseInsensitiveContains(query) ||
-                title.localizedCaseInsensitiveContains(query) || (providerLabel(entry) ?? "").localizedCaseInsensitiveContains(query) ? id : nil
-        }.uniqued()
+                title.localizedCaseInsensitiveContains(query) || (providerLabel(entry) ?? "").localizedCaseInsensitiveContains(query) ? route : nil
+        }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             sheetHeader
             search
+            if !model.providerRoutes.ids.isEmpty {
+                HStack {
+                    Text("Provider").foregroundStyle(.secondary)
+                    Spacer()
+                    Menu {
+                        ForEach(model.providerRoutes.ids, id: \.self) { id in
+                            Button(providerTitle(id)) {
+                                scope = id
+                                Task { await load() }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(verbatim: providerTitle(scope ?? model.catalogProvider ?? ""))
+                            Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                        }
+                    }.disabled(loading)
+                }.font(.subheadline).padding(.horizontal, 22).frame(minHeight: 44)
+            }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if let message {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                    }
+                    if let scope, let thread = model.selected, thread.modelProvider != scope {
+                        Text("This conversation belongs to another provider. Start a new conversation to switch.")
+                            .font(.footnote).foregroundStyle(.secondary).padding(12)
+                    } else if model.providerRoutes.ids.isEmpty {
+                        Text("Only the server’s default provider is available on this connection.")
+                            .font(.footnote).foregroundStyle(.secondary).padding(12)
                     }
                     if model.running {
                         Label("Choose a model after this turn finishes.", systemImage: "clock")
@@ -645,7 +677,7 @@ struct ModelsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 6)
                         ForEach(group.models, id: \.id) { row in
-                            modelButton(row.title, value: row.id, subtitle: row.title == row.id ? nil : row.id)
+                            modelButton(row.title, value: row.id, subtitle: row.title == row.id.model ? nil : row.id.model)
                         }
                     }
                     if cursor != nil {
@@ -674,12 +706,17 @@ struct ModelsView: View {
             if !levels.isEmpty { effortPicker.disabled(model.running) }
         }
         .background(palette.canvas.ignoresSafeArea())
-        .task { await load() }
+        .task(id: model.server?.id) {
+            await model.refreshProviders()
+            guard !Task.isCancelled else { return }
+            scope = model.catalogProvider
+            await load()
+        }
         .presentationBackgroundForModels(palette.canvas)
     }
 
     private struct ModelChoice: Identifiable {
-        let id: String
+        let id: ModelRoute
         let title: String
     }
 
@@ -691,12 +728,13 @@ struct ModelsView: View {
     private var providerGroups: [ProviderGroup] {
         var groups: [ProviderGroup] = []
         let visible = Set(modelIDs)
-        var seen = Set<String>()
+        var seen = Set<ModelRoute>()
         for entry in models {
-            guard let id = entry["model"].string, visible.contains(id), seen.insert(id).inserted else { continue }
+            guard let route = ModelRoute(entry), visible.contains(route), seen.insert(route).inserted else { continue }
+            let id = route.model
             let provider = providerLabel(entry) ?? model.server?.name ?? String(localized: "Models")
             let name = entry["displayName"].string ?? id
-            let choice = ModelChoice(id: id, title: name.components(separatedBy: " · ").last ?? name)
+            let choice = ModelChoice(id: route, title: name.components(separatedBy: " · ").last ?? name)
             if let index = groups.firstIndex(where: { $0.name == provider }) {
                 groups[index].models.append(choice)
             } else { groups.append(ProviderGroup(name: provider, models: [choice])) }
@@ -704,18 +742,17 @@ struct ModelsView: View {
         return groups
     }
 
+    private func providerTitle(_ id: String) -> String {
+        switch id {
+        case "openai": return "OpenAI"
+        case "opencode-go": return "OpenCode Go"
+        case "mobile_chat": return "Chat Completions"
+        default: return id
+        }
+    }
+
     private func providerLabel(_ entry: JSONValue) -> String? {
-        if let provider = entry["provider"].string ?? entry["modelProvider"].string, !provider.isEmpty {
-            return provider
-        }
-        if let name = entry["displayName"].string {
-            let parts = name.components(separatedBy: " · ")
-            if parts.count > 1 { return parts.first }
-        }
-        if let id = entry["model"].string, let colon = id.firstIndex(of: ":"), colon != id.startIndex {
-            return String(id[..<colon])
-        }
-        return nil
+        ModelRoute(entry)?.provider.map { providerTitle($0) }
     }
 
     private var sheetHeader: some View {
@@ -745,10 +782,16 @@ struct ModelsView: View {
         .padding(.horizontal, 19).padding(.vertical, 8)
     }
 
-    private func modelButton(_ name: String, value: String?, subtitle: String?) -> some View {
-        let checked = model.preferredModel == value
+    private func modelButton(_ name: String, value: ModelRoute?, subtitle: String?) -> some View {
+        let checked = model.selectedRoute == value
         return Button {
-            model.chooseModel(value)
+            do {
+                if value != nil {
+                    try model.providerRoutes.validate(value, threadProvider: model.selected?.modelProvider, existing: model.selected != nil)
+                }
+                model.chooseRoute(value)
+                message = nil
+            } catch { message = error.localizedDescription }
         } label: {
             HStack(spacing: 11) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -769,7 +812,7 @@ struct ModelsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(model.running || model.state != .ready)
+        .disabled(model.running || model.busy || model.loadingThread || model.state != .ready)
         .accessibilityLabel(value == nil ? Text("Server Default") : Text(name))
         .accessibilityAddTraits(checked ? .isSelected : [])
     }
@@ -808,20 +851,23 @@ struct ModelsView: View {
 
     private func load(more: Bool = false) async {
         guard !loading else { return }
-        if !more { models = includeHidden ? model.availableModels : model.availableModels.filter { $0["hidden"].boolean != true }; cursor = nil }
+        let requested = scope
+        if !more {
+            models = model.availableModels.filter {
+                (requested == nil || ModelRoute($0)?.provider == requested) && (includeHidden || $0["hidden"].boolean != true)
+            }
+            cursor = nil
+        }
         let serverID = model.server?.id
         loading = true
         defer { loading = false }
         do {
-            var params: [String: JSONValue] = ["limit": .number(50), "includeHidden": .bool(includeHidden)]
-            let cwd = model.selected?.directory ?? model.workspacePath
-            if model.usesWebGateway && !cwd.isEmpty { params["cwd"] = .string(cwd) }
-            if more, let cursor { params["cursor"] = .string(cursor) }
-            let result = try await model.rpc("model/list", params)
-            guard model.server?.id == serverID, !Task.isCancelled else { return }
+            let result = try await model.modelPage(provider: requested, includeHidden: includeHidden,
+                                                   cursor: more ? cursor : nil)
+            guard model.server?.id == serverID, scope == requested, !Task.isCancelled else { return }
             let entries = result["data"].array
             let previousCursor = cursor
-            models = (more ? models : []) + entries
+            models = ProviderRoutes.merging(more ? models : [], entries)
             model.mergeModelCatalog(entries, serverID: serverID)
             let next = result["nextCursor"].string
             cursor = next == previousCursor ? nil : next
@@ -922,6 +968,8 @@ struct ExtensionsView: View {
 
 struct SettingsView: View {
     @ObservedObject var model: WorkspaceModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var managingServers = false
     @Environment(\.colorScheme) private var scheme
     @AppStorage("theme") private var theme = "system"
     @AppStorage("accent") private var accent = "blue"
@@ -942,9 +990,32 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    themePreview
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    Button { managingServers = true } label: {
+                        HStack {
+                            Label("Servers", systemImage: "server.rack")
+                            Spacer()
+                            if let name = model.server?.name {
+                                Text(name).foregroundStyle(.secondary).lineLimit(1)
+                                StatusDot(connected: model.state == .ready)
+                            }
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .frame(minHeight: 36).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if let account = model.signedInAccount {
+                        NavigationLink {
+                            AccountControlView(model: model, account: account)
+                        } label: { Label("Account & Devices", systemImage: "person.crop.circle") }
+                    }
+                    NavigationLink {
+                        BridgeSettingsView(model: model)
+                    } label: {
+                        Label("Server Management", systemImage: "slider.horizontal.3")
+                    }
+                    .disabled(!allowsManagement)
+                } footer: {
+                    if !allowsManagement { Text("Connect to a compatible Bridge to manage providers and devices.") }
                 }
                 Section("Appearance") {
                     Menu {
@@ -977,27 +1048,13 @@ struct SettingsView: View {
                         set: { chatBackground = ChatTheme.hex($0) }
                     ), supportsOpacity: false)
                     .disabled(theme == "black")
-                    Toggle("Compact Conversations", isOn: $compact)
-                    DisclosureGroup("Theme Files") {
+                    Toggle(isOn: $compact) { Label("Compact Conversations", systemImage: "text.alignleft") }
+                    DisclosureGroup {
+                        themePreview
                         Button { importingTheme = true } label: { Label("Import Theme", systemImage: "square.and.arrow.down") }
                         Button { exportingTheme = true } label: { Label("Export Theme", systemImage: "square.and.arrow.up") }
                         Button("Reset Appearance") { applyTheme(ChatTheme()) }
-                    }
-                }
-                Section {
-                    if let account = model.signedInAccount {
-                        NavigationLink {
-                            AccountControlView(model: model, account: account)
-                        } label: { Label("Account & Devices", systemImage: "person.crop.circle") }
-                    }
-                    NavigationLink {
-                        BridgeSettingsView(model: model)
-                    } label: {
-                        Label("Server Management", systemImage: "server.rack")
-                    }
-                    .disabled(!allowsManagement)
-                } footer: {
-                    if !allowsManagement { Text("Connect to a compatible Bridge to manage providers and devices.") }
+                    } label: { Label("Theme Files", systemImage: "paintpalette") }
                 }
                 Section("Privacy") {
                     Toggle(isOn: $appLock) { Label("Require Device Authentication", systemImage: "lock") }
@@ -1011,12 +1068,23 @@ struct SettingsView: View {
                 } footer: {
                     Text("Only the current connection’s local cache is cleared. Drafts, queued messages and server history are kept.")
                 }
-                Section {
-                    NavigationLink { AboutView(model: model) } label: { Label("About", systemImage: "info.circle") }
+            }
+            .environment(\.defaultMinListRowHeight, 52)
+            .scrollContentBackground(.hidden)
+            .background(ChatPalette(scheme: scheme).canvas.ignoresSafeArea())
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Done")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink { AboutView(model: model) } label: { Image(systemName: "info.circle") }
+                        .accessibilityLabel("About")
                 }
             }
-            .navigationTitle("Settings")
-            .doneToolbar()
+            .sheet(isPresented: $managingServers) { ServerManagementView(model: model) }
             .confirmationDialog("Clear Local Cache?", isPresented: $clearing, titleVisibility: .visible) {
                 Button("Clear Local Cache", role: .destructive) { model.clearCache() }
                 Button("Cancel", role: .cancel) {}

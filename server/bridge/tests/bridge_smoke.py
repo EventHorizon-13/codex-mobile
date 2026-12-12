@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local-only binary smoke check. Requires Python 3.11+ and websockets 15+."""
 import asyncio
+import base64
 import subprocess
 import hashlib
 import json
@@ -63,7 +64,7 @@ async def smoke(binary):
         env = dict(PATH=os.environ["PATH"], HOME=directory, CODEX_HOME=directory,
                    CODEX_MOBILE_CHAT_CONFIG=str(config), CODEX_MOBILE_DEVICE_DIR=str(root / "devices"),
                    CODEX_MOBILE_SETTINGS="1", CODEX_MOBILE_SETTINGS_WRITE="1",
-                   CODEX_MOBILE_WORKSPACE=str(project), CODEX_MOBILE_IDLE_SECONDS="1")
+                   CODEX_MOBILE_WORKSPACE=str(project), CODEX_MOBILE_ATTACHMENTS="1", CODEX_MOBILE_IDLE_SECONDS="1")
         proc = await asyncio.create_subprocess_exec(binary, str(credentials), str(port),
                                                     str(Path(__file__).resolve()), cwd=root,
                                                     stderr=asyncio.subprocess.PIPE, env=env)
@@ -102,6 +103,21 @@ async def smoke(binary):
                 caps = (await rpc(ws, "mobile/capabilities"))["result"]
                 assert caps["devices"] and caps["chatModels"] == ["fixture"]
                 assert caps["workspace"] and not caps["gitWrite"]
+                assert caps["attachments"] is True
+                blob = bytes(range(256)) * 1025
+                digest = hashlib.sha256(blob).hexdigest()
+                handle = (await rpc(ws, "mobile/attachments/begin", name="预算.xlsx",
+                                    size=len(blob), sha256=digest))["result"]
+                for offset in range(0, len(blob), handle["chunkSize"]):
+                    block = blob[offset:offset + handle["chunkSize"]]
+                    ack = await rpc(ws, "mobile/attachments/chunk", id=handle["id"], offset=offset,
+                                    data=base64.b64encode(block).decode())
+                    assert ack["result"]["offset"] == offset + len(block)
+                finish = (await rpc(ws, "mobile/attachments/finish", id=handle["id"]))["result"]
+                saved = Path(finish["path"])
+                assert saved.parent == project / ".codex-mobile-attachments"
+                assert saved.read_bytes() == blob and finish["sha256"] == digest
+                assert "error" in await rpc(ws, "mobile/attachments/finish", id=handle["id"])
                 files = await rpc(ws, "mobile/files/list", cwd=str(project))
                 assert files["result"]["entries"][0]["fileName"] == "sample.txt"
                 assert "error" in await rpc(ws, "mobile/files/read", cwd=str(root), path="chat.json")

@@ -4,11 +4,11 @@ import SwiftUI
 
 struct WorkspaceView: View {
     enum Destination: String, Identifiable {
-        case servers, projects, models, workspace, extensions, settings
+        case servers, projects, models, workspace, changes, extensions, settings
         var id: String { rawValue }
     }
 
-    private enum HistoryFilter: String { case recent, archive, cli, hidden }
+    private enum HistoryFilter: String { case recent, archive, cli, project, hidden }
 
     @ObservedObject var model: WorkspaceModel
     @Environment(\.horizontalSizeClass) private var horizontal
@@ -21,6 +21,9 @@ struct WorkspaceView: View {
     @State private var sidebarPresented = false
     @GestureState private var drawerTranslation: CGFloat = 0
     @State private var search = ""
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
+    @State private var speaking = false
     @State private var hits: [HistoryHit] = []
     @State private var moreHits = false
     @State private var showingMessages = false
@@ -38,7 +41,10 @@ struct WorkspaceView: View {
     }
 
     private var archived: Bool { filter == .archive }
-    private var rootHistory: Bool { filter == .cli && model.usesWebGateway }
+    private var rootHistory: Bool { filter == .cli && !model.usesWebGateway }
+    private var projectOnly: Bool {
+        filter == .project && !model.usesWebGateway && model.signedInAccount == nil && !model.workspacePath.isEmpty
+    }
 
     var body: some View {
         Group {
@@ -66,10 +72,18 @@ struct WorkspaceView: View {
             hits.removeAll()
             search = ""
             filter = .recent
+            searching = false
             deleting = nil
             renaming = nil
         }
-        .onChange(of: model.selected?.id) { _ in speaker.stopSpeaking(at: .immediate) }
+        .onChange(of: model.selected?.id) { _ in speaker.stopSpeaking(at: .immediate); speaking = false }
+        .task(id: speaking) {
+            guard speaking else { return }
+            repeat {
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            } while speaker.isSpeaking
+            speaking = false
+        }
         .alert("Delete Conversation Permanently?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), presenting: deleting) { thread in
@@ -96,7 +110,7 @@ struct WorkspaceView: View {
 
     private var phoneWorkspace: some View {
         GeometryReader { geometry in
-            let width = min(370, geometry.size.width * 0.86)
+            let width = min(420, geometry.size.width * 0.93)
             let offset = min(width, max(0, (sidebarPresented ? width : 0) + drawerTranslation))
             let progress = offset / max(1, width)
             ZStack(alignment: .leading) {
@@ -110,6 +124,7 @@ struct WorkspaceView: View {
                         .transition(reduceMotion ? .opacity : .move(edge: .leading))
                 }
                 conversation
+                    .frame(width: geometry.size.width, height: geometry.size.height)
                     .accessibilityHidden(sidebarPresented)
                     .allowsHitTesting(!sidebarPresented)
                     .overlay {
@@ -145,89 +160,133 @@ struct WorkspaceView: View {
     private var conversation: some View {
         ConversationView(model: model, openServers: { destination = .servers },
                          openModels: { destination = .models }, openProjects: { destination = .projects },
-                         openSkills: { destination = .extensions }, readAloud: toggleReadAloud)
-            .chatBar(edge: .top) { conversationHeader }
+                         openSkills: { destination = .extensions },
+                         openHistory: { if horizontal == .regular { columns = .all } else { setSidebar(true) } },
+                         newChat: startConversation,
+                         openFiles: canOpenWorkspace ? { destination = .workspace } : nil,
+                         openSettings: { destination = .settings }, readAloud: toggleReadAloud)
+            .safeAreaInset(edge: .top, spacing: 0) { conversationHeader }
             .environment(\.colorScheme, ChatTheme.contrastingScheme(for: chatBackground) ?? scheme)
             .toolbar(.hidden, for: .navigationBar)
     }
 
     private var conversationHeader: some View {
-        ChatGlassGroup(spacing: 8) { headerControls }
-            .padding(.horizontal, 16)
-            .padding(.top, 3)
-            .padding(.bottom, 8)
-            .background(alignment: .top) {
-                if #unavailable(iOS 26) {
-                    let background = chatBackground ?? palette.canvas
-                    LinearGradient(colors: [background, background.opacity(0.85), .clear],
-                                   startPoint: .top, endPoint: .bottom)
-                        .ignoresSafeArea(edges: .top)
-                        .allowsHitTesting(false)
+        ChatGlassGroup(spacing: 6) {
+            HStack(spacing: 11) {
+                Button {
+                    if horizontal == .regular { columns = columns == .detailOnly ? .all : .detailOnly }
+                    else { setSidebar(true) }
+                } label: {
+                    Image(systemName: horizontal == .regular ? "sidebar.left" : "chevron.backward")
+                        .font(.system(size: 19, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                        .modifier(ChatControlSurface(shape: Circle()))
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Conversations")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("chat.history")
+                titleMenu
+                HStack(spacing: 6) {
+                    if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
+                        Button { toggleReadAloud(response.text) } label: {
+                            Image(systemName: speaking ? "stop.fill" : "waveform")
+                                .font(.system(size: 18, weight: .medium))
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(speaking ? Text("Stop Reading") : Text("Read Latest Response Aloud"))
+                    } else {
+                        Button(action: startConversation) {
+                            Image(systemName: "square.and.pencil")
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("New Conversation")
+                    }
+                    conversationOptions
+                }
+                .buttonStyle(.plain)
+                .modifier(ChatControlSurface(shape: Capsule()))
             }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 3).padding(.bottom, 8)
+        .background {
+            let background = chatBackground ?? palette.canvas
+            LinearGradient(stops: [.init(color: background, location: 0),
+                                   .init(color: background.opacity(0.94), location: 0.75),
+                                   .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .top).allowsHitTesting(false)
+        }
     }
 
-    private var headerControls: some View {
-        HStack(spacing: 12) {
-            if horizontal != .regular {
-                Button { setSidebar(true) } label: {
-                    Image(systemName: "sidebar.left").font(.body.weight(.medium)).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Conversations")
-                .accessibilityIdentifier("chat.history")
-                .buttonStyle(.plain)
-                .modifier(ChatControlSurface(shape: Circle()))
-            } else {
-                Button {
-                    columns = columns == .detailOnly ? .all : .detailOnly
-                } label: {
-                    Image(systemName: "sidebar.left").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Conversations")
-                .buttonStyle(.plain)
-            }
-            Menu {
+    private var titleMenu: some View {
+        Menu {
+            if let context = conversationContext { Text(context) }
+            Button { destination = .models } label: { Label("Choose Model", systemImage: "slider.horizontal.3") }
+            Button { destination = .projects } label: { Label("Projects", systemImage: "folder") }
+            Button { destination = .servers } label: { Label("Servers", systemImage: "server.rack") }
+            Button { destination = .settings } label: { Label("Settings", systemImage: "gearshape") }
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.selected?.title ?? "Codex Mobile")
+                    .font(.subheadline.weight(.semibold))
                 if let context = conversationContext {
-                    Text(context)
+                    Text(context).font(.caption).foregroundStyle(.secondary)
                 }
-                Button { destination = .models } label: { Label("Choose Model", systemImage: "slider.horizontal.3") }
-                Button { destination = .projects } label: { Label("Projects", systemImage: "folder") }
-                if canOpenWorkspace {
-                    Button { destination = .workspace } label: { Label("Files & Changes", systemImage: "folder.badge.gearshape") }
-                }
-                Button { destination = .servers } label: { Label("Servers", systemImage: "server.rack") }
-                Button { destination = .settings } label: { Label("Settings", systemImage: "gearshape") }
-                if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
-                    Button { toggleReadAloud(response.text) } label: {
-                        Label("Read Latest Response Aloud", systemImage: "waveform")
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    if let title = model.selected?.title {
-                        Text(title)
-                    } else {
-                        Text("Codex Mobile")
-                    }
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .font(ChatStyle.heading)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chat.conversation-menu")
-
-            Button { if model.server == nil { destination = .servers } else { model.newConversation() } } label: {
-                Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .medium))
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("New Conversation")
-            .buttonStyle(.plain)
-            .modifier(ChatControlSurface(shape: Circle()))
+            .lineLimit(1).truncationMode(.tail)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("chat.conversation-menu")
+    }
+
+    private var conversationOptions: some View {
+        Menu {
+            Button(action: startConversation) { Label("New Conversation", systemImage: "square.and.pencil") }
+            if let thread = model.selected {
+                Section {
+                    Button { model.togglePin(thread) } label: {
+                        Label(model.pinned.contains(thread.id) ? "Unpin" : "Pin", systemImage: "pin")
+                    }
+                    if !model.readOnlyAccount && !thread.readOnly {
+                        Button { name = thread.title; renaming = thread } label: { Label("Rename", systemImage: "pencil") }
+                    }
+                    Button { UIPasteboard.general.string = thread.id } label: {
+                        Label("Copy Conversation ID", systemImage: "square.on.square")
+                    }
+                    if !model.readOnlyAccount && !thread.readOnly {
+                        let restore = archived && model.threads.contains(where: { $0.id == thread.id })
+                        Button(role: .destructive) {
+                            Task { await model.changeThread(thread, method: restore ? "thread/unarchive" : "thread/archive") }
+                        } label: { Label(restore ? "Restore" : "Archive", systemImage: "archivebox") }
+                        .disabled(model.running || model.state != .ready)
+                    }
+                } header: { Text(thread.title).lineLimit(1) }
+            }
+            Section {
+                if canOpenWorkspace {
+                    Button { destination = .changes } label: { Label("Changes", systemImage: "arrow.branch") }
+                    Button { destination = .workspace } label: { Label("Files", systemImage: "folder") }
+                } else {
+                    Button { destination = .projects } label: { Label("Projects", systemImage: "folder") }
+                }
+                Button { destination = .settings } label: { Label("Settings", systemImage: "gearshape") }
+            }
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 19, weight: .semibold))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Conversation Options")
+        .accessibilityIdentifier("chat.options")
+    }
+
+    private func startConversation() {
+        setSidebar(false)
+        if model.server == nil { destination = .servers } else { model.newConversation() }
     }
 
     private var conversationContext: String? {
@@ -240,29 +299,32 @@ struct WorkspaceView: View {
     private func toggleReadAloud(_ text: String) {
         if speaker.isSpeaking {
             speaker.stopSpeaking(at: .immediate)
+            speaking = false
         } else {
             speaker.usesApplicationAudioSession = false
             speaker.speak(AVSpeechUtterance(string: text))
+            speaking = true
         }
     }
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            sidebarHeader
+            if searching { sidebarHeader }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if search.isEmpty {
+                    if !searching {
                         Button {
-                            setSidebar(false)
-                            model.newConversation()
-                        } label: {
-                            navigationRow("New Conversation", icon: "square.and.pencil")
-                        }
-                        .buttonStyle(.plain)
+                            if horizontal == .regular { columns = .detailOnly }
+                            else { setSidebar(false) }
+                        } label: { navigationRow("Conversation", icon: "house") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Close History")
                         route("Projects", "folder", .projects)
-                        if canOpenWorkspace {
-                            route("Files & Changes", "folder.badge.gearshape", .workspace)
-                        }
+                        route("Models", "cpu", .models)
+                        if canOpenWorkspace { route("Files & Changes", "doc.on.doc", .workspace) }
+                        if model.signedInAccount == nil { route("MCP & Skills", "puzzlepiece.extension", .extensions) }
+                        route("Servers", "server.rack", .servers)
+                            .padding(.bottom, 17)
                     }
                     if !search.isEmpty {
                         Picker("Search", selection: $showingMessages) {
@@ -279,12 +341,14 @@ struct WorkspaceView: View {
                         history
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await refresh() }
-            sidebarFooter
+            .chatBar(edge: .bottom) {
+                if !searching { sidebarFooter }
+            }
         }
         .background(palette.sidebar.ignoresSafeArea())
         .onChange(of: showingMessages) { visible in
@@ -295,6 +359,10 @@ struct WorkspaceView: View {
             hits.removeAll()
             moreHits = false
             if search.isEmpty { showingMessages = false }
+            if (filter == .project && !projectOnly) || (filter == .cli && model.usesWebGateway) {
+                filter = .recent
+                return
+            }
             do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             if !search.isEmpty { await loadLocalMatches() }
             guard model.state == .ready else { return }
@@ -409,80 +477,76 @@ struct WorkspaceView: View {
     }
 
     private var sidebarHeader: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 11) {
-                TerminalMark(size: 32)
-                Text("Codex Mobile").font(.system(.title3, design: .rounded).weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if horizontal != .regular {
-                    Button { setSidebar(false) } label: {
-                        Image(systemName: "xmark").font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary).frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close History")
-                }
-            }
+        HStack(spacing: 9) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search Conversations", text: $search)
                     .textInputAutocapitalization(.never)
                     .submitLabel(.search)
+                    .focused($searchFocused)
+                    .onAppear { searchFocused = true }
                 if !search.isEmpty {
                     Button { search = "" } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            .frame(width: 38, height: 44)
                     }
                     .accessibilityLabel("Clear Search")
                 }
             }
             .padding(.horizontal, 13)
-            .frame(minHeight: 44)
+            .frame(minHeight: 46)
             .modifier(ChatControlSurface(shape: Capsule()))
+            Button { endSearch() } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44)
+                    .modifier(ChatControlSurface(shape: Circle()))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 5)
-        .padding(.bottom, 13)
+        .padding(.vertical, 8)
+    }
+
+    private func endSearch() {
+        searchFocused = false
+        search = ""
+        searching = false
+        model.stopHistorySync()
     }
 
     private var sidebarFooter: some View {
-        HStack(spacing: 8) {
-            Button { show(.servers) } label: {
-                HStack(spacing: 10) {
-                    WorkspaceBadge(symbol: "server.rack")
-                    VStack(alignment: .leading, spacing: 3) {
-                        if let name = model.server?.name { Text(name).font(.subheadline.weight(.medium)).lineLimit(1) }
-                        else { Text("Servers").font(.subheadline.weight(.medium)) }
-                        HStack(spacing: 5) {
-                            StatusDot(connected: model.state == .ready)
-                            Text(model.state == .ready ? "Connected" : "Manage Servers")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 4)
+        ChatGlassGroup(spacing: 10) {
+            HStack(spacing: 10) {
+                Button(action: startConversation) {
+                    Label("New Chat", systemImage: "square.and.pencil")
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 48)
+                        .modifier(ChatControlSurface(shape: Capsule(), tint: .accentColor))
                 }
-                .frame(minHeight: 44)
+                .accessibilityLabel("New Conversation")
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Button { searching = true } label: {
+                        Image(systemName: "magnifyingglass").frame(width: 44, height: 46).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Search Conversations")
+                    .accessibilityIdentifier("history.search")
+                    Button { show(.settings) } label: {
+                        Image(systemName: "gearshape").frame(width: 44, height: 46).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Settings")
+                    .accessibilityIdentifier("settings.open")
+                }
+                .font(.system(size: 20, weight: .medium))
+                .padding(.horizontal, 6)
+                .modifier(ChatControlSurface(shape: Capsule()))
             }
             .buttonStyle(.plain)
-            Button { show(.extensions) } label: {
-                Image(systemName: "puzzlepiece.extension").frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("MCP & Skills")
-            Button { show(.settings) } label: {
-                Image(systemName: "gearshape").frame(width: 44, height: 44)
-                    .foregroundStyle(.secondary)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
-            .accessibilityIdentifier("settings.open")
         }
-        .padding(.horizontal, 17)
+        .padding(.horizontal, 22)
         .padding(.vertical, 8)
-        .background(alignment: .top) {
-            Rectangle().fill(palette.hairline).frame(height: 1)
-        }
     }
 
     private var history: some View {
@@ -491,7 +555,7 @@ struct WorkspaceView: View {
         let regular = rows.filter { !model.pinned.contains($0.id) }
         return LazyVStack(alignment: .leading, spacing: 1) {
             if !pinned.isEmpty {
-                Label("Pinned", systemImage: "pin.fill").font(.caption.weight(.semibold))
+                Text("Pinned").font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 5)
                 ForEach(pinned) { thread in threadRow(thread) }
             }
@@ -502,7 +566,12 @@ struct WorkspaceView: View {
                     Button("Recent") { filter = .recent }
                     Button("Archived") { filter = .archive }
                     Button("Hidden on This Device") { filter = .hidden }
-                    if model.usesWebGateway { Button("CLI History") { filter = .cli } }
+                    if !model.usesWebGateway {
+                        Button("CLI History") { filter = .cli }
+                        if model.signedInAccount == nil, !model.workspacePath.isEmpty {
+                            Button("Current Project") { filter = .project }
+                        }
+                    }
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease").font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.secondary).frame(width: 44, height: 44)
@@ -510,18 +579,52 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Conversation List")
             }
             .padding(.leading, 10)
-            if rows.isEmpty {
-                Text(model.state == .ready ? "No conversations found" : "Connect a server to see conversations")
-                    .font(.footnote).foregroundStyle(.secondary).padding(10)
+            if filter != .hidden, let directory = model.signedInAccount?.workspace ?? (projectOnly ? model.workspacePath : nil) {
+                Label(directory, systemImage: "folder")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, 10).padding(.bottom, 4)
             }
+            historyStatus(empty: rows.isEmpty)
             ForEach(regular) { thread in threadRow(thread) }
-            if filter != .hidden && model.nextThreadCursor != nil {
+            if filter != .hidden && model.nextThreadCursor != nil && !model.historyListLoading {
                 Button("More Conversations") {
                     Task {
-                        await model.refreshThreads(query: search, archived: archived, more: true, rootHistory: rootHistory)
+                        await model.refreshThreads(query: search, archived: archived, more: true, rootHistory: rootHistory, projectOnly: projectOnly)
                     }
                 }.frame(minHeight: 44).padding(.leading, 10)
             }
+        }
+    }
+
+    @ViewBuilder private func historyStatus(empty: Bool) -> some View {
+        if filter != .hidden && (model.historyListLoading || model.state == .connecting || model.state == .reconnecting) {
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Loading host history…").font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .accessibilityIdentifier("history.loading")
+        } else if filter != .hidden, let error = model.historyListError {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(error).font(.footnote).foregroundStyle(.secondary)
+                Button("Retry") { Task { await refresh() } }.frame(minHeight: 44)
+                    .accessibilityIdentifier("history.retry")
+            }
+            .padding(.horizontal, 10)
+        } else if empty {
+            Group {
+                if model.state != .ready {
+                    Text("Connect a server to see conversations")
+                } else if filter == .cli && search.isEmpty {
+                    Text("No CLI conversations found for this host account.")
+                } else if filter == .recent && search.isEmpty && !model.usesWebGateway {
+                    Text("No conversations returned for this host account. Check the host’s Codex home and workspace.")
+                } else {
+                    Text("No conversations found")
+                }
+            }
+            .font(.footnote).foregroundStyle(.secondary).padding(10)
+            .accessibilityIdentifier("history.empty")
         }
     }
 
@@ -530,6 +633,7 @@ struct WorkspaceView: View {
         case .recent: "Recent"
         case .archive: "Archived"
         case .cli: "CLI History"
+        case .project: "Current Project"
         case .hidden: "Hidden on This Device"
         }
     }
@@ -544,12 +648,15 @@ struct WorkspaceView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(thread.title).font(.body.weight(model.selected?.id == thread.id ? .semibold : .regular))
                         .lineLimit(1)
-                    if !thread.directory.isEmpty {
+                    if !thread.directory.isEmpty && (searching || horizontal == .regular) {
                         Text((thread.directory as NSString).lastPathComponent)
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 1)
+                if thread.source == "cli" {
+                    Text(verbatim: "CLI").font(.caption2.monospaced().weight(.medium)).foregroundStyle(.secondary)
+                }
                 if filter == .hidden {
                     Image(systemName: "eye").font(.footnote).foregroundStyle(.tint)
                         .accessibilityLabel("Show on This Device")
@@ -614,18 +721,18 @@ struct WorkspaceView: View {
 
     private func navigationRow(_ title: LocalizedStringKey, icon: String) -> some View {
         HStack(spacing: 11) {
-            Image(systemName: icon).font(.body.weight(.medium)).frame(width: 22)
-            Text(title).font(.body.weight(.medium))
+            Image(systemName: icon).font(.title3.weight(.medium)).frame(width: 28)
+            Text(title).font(.title3.weight(.medium))
             Spacer()
         }
         .padding(.horizontal, 9)
-        .frame(minHeight: 44)
+        .frame(minHeight: 53)
         .contentShape(Rectangle())
     }
 
     private func refresh() async {
         guard filter != .hidden else { return }
-        await model.refreshThreads(query: search, archived: archived, rootHistory: rootHistory)
+        await model.refreshThreads(query: search, archived: archived, rootHistory: rootHistory, projectOnly: projectOnly)
     }
 
     private func show(_ page: Destination) {
@@ -637,6 +744,7 @@ struct WorkspaceView: View {
         if visible {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
+        if !visible && searching && horizontal != .regular { endSearch() }
         withAnimation(reduceMotion ? nil : ChatStyle.transition) { sidebarPresented = visible }
     }
 
@@ -649,8 +757,10 @@ struct WorkspaceView: View {
             ModelsView(model: model)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
-        case .workspace:
-            if let root = model.webWorkspaceForTools { WorkspaceToolsView(model: model, root: root) }
+        case .workspace, .changes:
+            if let root = model.webWorkspaceForTools {
+                WorkspaceToolsView(model: model, root: root, mode: page == .changes ? .changes : .files)
+            }
         case .extensions: ExtensionsView(model: model)
         case .settings: SettingsView(model: model)
         }
