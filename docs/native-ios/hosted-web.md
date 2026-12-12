@@ -58,4 +58,9 @@ client, the page checks the Strict HttpOnly session on a same-origin
 `GET /health`, not on an initial navigation that might omit a Strict cookie.
 Only a manual tap can enroll the fixture device. Neither a credential
 refresh nor a second pairing is allowed to satisfy the restart test.
-Failure logs report fixed phase labels and flags, not credentials or drafts.
+The cold WebKit navigation gets its own request deadline; readiness of
+the same-origin script, health check, and authorized model catalog are
+separate assertions. The hosted fixture records timestamped counts for
+those stages. An XCTest failure includes a WEB_STAGE summary in the log
+and a text attachment in the result bundle. These fields use only fixed
+phase names and flags, not credentials, URL values or drafts.

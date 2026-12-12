@@ -35,17 +35,29 @@ final class OnboardingTests: XCTestCase {
         app.launchEnvironment["CODEX_WEB_TEST_SUITE"] = UUID().uuidString
         app.launch()
         let address = app.textFields["web.address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 6))
-        XCTAssertFalse(app.webViews.firstMatch.exists)
+        guard address.waitForExistence(timeout: 6), !app.webViews.firstMatch.exists else {
+            return failedStage("fresh-install", app)
+        }
         address.tap()
-        address.typeText("http://localhost:49162")
-        app.buttons["web.open"].tap()
+        let endpoint = "http://localhost:49162"
+        address.typeText(endpoint)
+        let open = app.buttons["web.open"]
+        guard address.value as? String == endpoint, open.isEnabled, open.isHittable else {
+            return failedStage("confirm-address", app)
+        }
+        open.tap()
         let web = app.webViews.firstMatch
+        guard shellLoaded(app, stage: "first-load") else { return }
         let pair = web.buttons["Pair this browser"]
-        XCTAssertTrue(pair.waitForExistence(timeout: 10))
+        guard web.staticTexts["No stored session"].waitForExistence(timeout: 10),
+              pair.exists, pair.isEnabled, pair.isHittable else {
+            return failedStage("first-health", app)
+        }
         pair.tap()
         let draft = web.textFields["Draft"]
-        XCTAssertTrue(draft.waitForExistence(timeout: 10))
+        guard draft.waitForExistence(timeout: 10), web.staticTexts["Authenticated model catalog"].exists else {
+            return failedStage("first-catalog", app)
+        }
         draft.tap()
         draft.typeText("hello")
         XCTAssertTrue(draft.isHittable)
@@ -58,25 +70,62 @@ final class OnboardingTests: XCTestCase {
         app.launch()
         // Never carry a WebKit accessibility subtree across process lifetimes.
         let reopened = app.webViews.firstMatch
-        guard reopened.textFields["Draft"].waitForExistence(timeout: 10) else {
-            let states = ["Checking browser session", "Missing device storage", "Missing session cookie",
-                          "No stored session", "Checking model catalog", "Session not authorized",
-                          "Authenticated model catalog", "WebSocket failed", "Browser check failed"]
-            let phase = states.first { reopened.staticTexts[$0].exists } ?? "no fixture state"
-            // Only booleans and known fixture phases. No URLs, cookies, device
-            // identifiers, contents of the draft, or accessibility tree dump.
-            let setup = app.textFields["web.address"].exists
-            let failed = app.staticTexts["Couldn’t open the website"].exists
-            let pairing = reopened.buttons["Pair this browser"].exists
-            XCTFail("Relaunch: setup=\(setup), web=\(reopened.exists), loadFailure=\(failed), pairing=\(pairing), phase=\(phase)")
-            return
+        guard shellLoaded(app, stage: "restored-load") else { return }
+        guard reopened.textFields["Draft"].waitForExistence(timeout: 10),
+              !reopened.buttons["Pair this browser"].exists,
+              reopened.staticTexts["Authenticated model catalog"].exists else {
+            return failedStage("restored-catalog", app)
         }
-        XCTAssertFalse(app.textFields["web.address"].exists)
-        XCTAssertFalse(reopened.buttons["Pair this browser"].exists)
-        XCTAssertTrue(reopened.staticTexts["Authenticated model catalog"].exists)
         let details = reopened.links["Conversation details"]
-        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        guard details.waitForExistence(timeout: 5), details.isHittable else {
+            return failedStage("details-link", app)
+        }
         details.tap()
-        XCTAssertTrue(reopened.staticTexts["Opened same-origin page"].waitForExistence(timeout: 8))
+        guard reopened.staticTexts["Opened same-origin page"].waitForExistence(timeout: 8) else {
+            return failedStage("same-origin-popup", app)
+        }
+    }
+
+    @MainActor
+    private func shellLoaded(_ app: XCUIApplication, stage: String) -> Bool {
+        // WebKit cold launch has the same navigation budget as HostedChat.
+        // Do not charge that time to the independent in-page health handshake.
+        let web = app.webViews.firstMatch
+        guard web.staticTexts["Public Web shell"].waitForExistence(timeout: 35),
+              !app.textFields["web.address"].exists else {
+            failedStage(stage, app)
+            return false
+        }
+        return true
+    }
+
+    @MainActor
+    private func failedStage(_ stage: String, _ app: XCUIApplication) {
+        let web = app.webViews.firstMatch
+        let states = ["Waiting for browser script", "Checking browser session", "Checking device storage",
+                      "Missing device storage", "Missing session cookie", "Device storage unavailable",
+                      "No stored session", "Pairing browser", "Enrollment failed", "Checking model catalog",
+                      "Session not authorized", "Authenticated model catalog", "WebSocket failed",
+                      "Invalid catalog", "Browser check failed"]
+        let phase = states.first { web.staticTexts[$0].exists } ?? "no fixture state"
+        let pair = web.buttons["Pair this browser"]
+        let facts = [
+            "setup=\(app.textFields["web.address"].exists)",
+            "web=\(web.exists)",
+            "loadFailure=\(app.staticTexts["Couldn’t open the website"].exists)",
+            "blocked=\(app.staticTexts["Navigation blocked"].exists)",
+            "shell=\(web.staticTexts["Public Web shell"].exists)",
+            "pairVisible=\(pair.exists)",
+            "pairEnabled=\(pair.exists && pair.isEnabled)",
+            "draftVisible=\(web.textFields["Draft"].exists)"
+        ].joined(separator: ", ")
+        // Only allowlisted phases and flags. Do not dump credentials, page text,
+        // device identifiers, drafts, or URL values into CI logs or attachments.
+        let summary = "WEB_STAGE \(stage): \(facts), phase=\(phase)"
+        let evidence = XCTAttachment(string: summary)
+        evidence.name = "web-fixture-" + stage
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        XCTFail(summary)
     }
 }
