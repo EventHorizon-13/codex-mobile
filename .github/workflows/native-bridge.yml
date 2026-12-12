@@ -23,19 +23,78 @@ jobs:
             platform: linux-aarch64
           - runner: macos-26
             platform: macos-aarch64
+          - runner: macos-15-intel
+            platform: macos-x86_64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: server
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy
-      - run: cargo +stable clippy --workspace --all-targets -- -D warnings
-      - run: cargo +stable test --workspace
-      - run: cargo +stable build --release --workspace
+      - run: cargo +stable clippy --workspace --locked --all-targets -- -D warnings
+      - run: cargo +stable test --workspace --locked
+      - run: cargo +stable build --release --workspace --locked
+      - name: Check native architecture and save checksums
+        run: |
+          binary=target/release/codex-mobile-server
+          "$binary" --version
+          python3 - <<'PY'
+          import hashlib, os, pathlib, subprocess
+          path = pathlib.Path("target/release/codex-mobile-server")
+          version = subprocess.check_output([str(path), "--version"], text=True).split()
+          if "-".join(version[2:4]) != "${{ matrix.platform }}":
+              raise SystemExit("Unexpected host architecture")
+          checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+          path.with_name("SHA256SUMS").write_text(checksum + "  " + path.name + "\n")
+          PY
+      - name: Mock-only release binary checks
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bridge-smoke"
+          python="$RUNNER_TEMP/bridge-smoke/bin/python"
+          "$python" -m pip install --disable-pip-version-check websockets==16.0
+          "$python" bridge/tests/installer_smoke.py target/release/codex-mobile-server
+          "$python" bridge/tests/bridge_smoke.py target/release/codex-mobile-server
       - uses: actions/upload-artifact@v7
         with:
           name: codex-mobile-server-${{ matrix.platform }}
-          path: server/target/release/codex-mobile-server
+          path: |
+            server/target/release/codex-mobile-server
+            server/target/release/SHA256SUMS
+          if-no-files-found: error
+
+  container:
+    needs: bridge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: codex-mobile-server-linux-x86_64
+          path: image/amd64
+      - uses: actions/download-artifact@v8
+        with:
+          name: codex-mobile-server-linux-aarch64
+          path: image/arm64
+      - name: Verify inputs
+        run: |
+          (cd image/amd64 && sha256sum -c SHA256SUMS)
+          (cd image/arm64 && sha256sum -c SHA256SUMS)
+          cp server/Dockerfile image/
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - name: Build a two-platform OCI archive without publishing
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --output type=oci,dest=codex-mobile-server.oci.tar image/
+          sha256sum codex-mobile-server.oci.tar > codex-mobile-server.oci.tar.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: codex-mobile-server-oci
+          path: |
+            codex-mobile-server.oci.tar
+            codex-mobile-server.oci.tar.sha256
           if-no-files-found: error

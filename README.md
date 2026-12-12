@@ -8,6 +8,12 @@
 
 ---
 
+## Codex Mobile 原生 iOS / iPadOS
+
+<img width="96" src="ios/Assets.xcassets/TerminalMark.imageset/TerminalMark.png" alt="Codex Mobile" />
+
+原生客户端在独立开发分支维护，采用 SwiftUI 和用户选定的 Prism 蓝紫叠窗图标。这是非官方客户端。下文主要描述现有 Web 版；请另见 [原生 iOS 使用说明](ios/README.md)、[需求与验收记录](docs/native-ios/requirements.md) 和 [图标源文件](ios/Brand/README.md)。不要将开发分支或 CI 中间产物视为已发布的安装包。
+
 ## 为什么有这个项目
 
 官方 ChatGPT 的远程控制要求这台主机用官方账号登录。**当你的 Codex CLI 配的是自定义 `base_url` 和 API key（第三方网关、自建代理、企业内网中转），官方远控无法与这台主机配对** —— 你就没有手机端了。

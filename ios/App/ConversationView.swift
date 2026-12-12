@@ -36,6 +36,8 @@ struct ConversationView: View {
     @ObservedObject var model: WorkspaceModel
     let openServers: () -> Void
     let openModels: () -> Void
+    let openProjects: () -> Void
+    let openSkills: () -> Void
     let readAloud: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -47,8 +49,12 @@ struct ConversationView: View {
     @State private var approval: Approval?
     @State private var followTail = true
     @State private var pinnedBottom = true
-    @State private var export = false
-    @State private var exportFormat = "markdown"
+    @State private var showsQueue = false
+    @State private var showsTemplates = false
+    @State private var exportURL: URL?
+    @State private var exporting = false
+    @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     @StateObject private var dictation = ChatDictation()
     @State private var showsEffort = false
     @Namespace private var effortHighlight
@@ -71,16 +77,26 @@ struct ConversationView: View {
                         VStack(spacing: 8) {
                             if let notice = model.notification { noticeBar(notice) }
                             if !model.approvals.isEmpty { approvalMenu }
+                            if !model.queuedMessages.isEmpty { queueButton }
+                            if exporting { ProgressView("Preparing Export…").font(.footnote) }
                             if model.selected?.readOnly == true {
-                                Label("Read-only CLI history", systemImage: "lock")
-                                    .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 10)
+                                HStack {
+                                    Label("Read-only CLI history", systemImage: "lock")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                    Menu {
+                                        Button("Markdown") { exportHistory(json: false) }
+                                        Button("JSON") { exportHistory(json: true) }
+                                    } label: { Label("Export Conversation", systemImage: "square.and.arrow.up") }
+                                    .disabled(exporting || model.loadingThread || model.state != .ready)
+                                }
+                                .frame(minHeight: 44)
                             } else {
                                 composer
                             }
                         }
-                        .frame(maxWidth: 780)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
+                        .frame(maxWidth: ChatStyle.readableWidth)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 7)
                     }
             }
         }
@@ -88,12 +104,16 @@ struct ConversationView: View {
         .background {
             (chatBackground ?? palette.canvas).ignoresSafeArea()
         }
-        .onChange(of: model.selected?.id) { _ in resetComposerControls() }
+        .onChange(of: model.selected?.id) { _ in
+            resetComposerControls()
+            showsQueue = false
+            clearExport()
+        }
         .onChange(of: composing) { focused in
             if !focused { dictation.stop() }
         }
         .onChange(of: model.state) { state in
-            if state != .ready { resetComposerControls() }
+            if state != .ready { resetComposerControls(); approval = nil }
         }
         .onDisappear(perform: resetComposerControls)
         .sheet(item: $approval) { request in approvalSheet(request) }
@@ -109,68 +129,131 @@ struct ConversationView: View {
                 if !Task.isCancelled { model.attachment = processed }
             } catch { model.report(error) }
         }
-        .fileExporter(isPresented: $export, document: ThreadExport(items: model.items, format: exportFormat),
-                      contentType: exportFormat == "json" ? .json : .plainText,
-                      defaultFilename: exportFormat == "json" ? "conversation.json" : "conversation.md") { result in
-            if case .failure(let error) = result { model.report(error) }
+        .sheet(isPresented: $showsQueue) { queueSheet }
+        .sheet(isPresented: $showsTemplates) {
+            PromptLibrary { prompt in
+                if !model.draft.isEmpty { model.draft += "\n" }
+                model.draft += prompt
+                composing = true
+            }
+        }
+        .sheet(isPresented: Binding(get: { exportURL != nil }, set: { if !$0 { clearExport() } })) {
+            if let exportURL {
+                VStack(spacing: 18) {
+                    WorkspaceBadge(symbol: "doc.text")
+                    Text(exportURL.lastPathComponent).font(.headline)
+                    ShareLink(item: exportURL) { Label("Save or Share", systemImage: "square.and.arrow.up") }
+                        .buttonStyle(.borderedProminent)
+                    Button("Done", action: clearExport).frame(minHeight: 44)
+                }
+                .padding()
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
         }
     }
 
-    private var connectionWelcome: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "terminal")
-                .font(.system(size: 42, weight: .medium))
-                .accessibilityHidden(true)
-            Text("Connect to Codex").font(.title.bold()).accessibilityAddTraits(.isHeader)
-            if let notice = model.notification {
-                Text(notice).foregroundStyle(.secondary).textSelection(.enabled)
-            } else {
-                Text("Connect your server to open your projects and conversations.")
-                    .foregroundStyle(.secondary).frame(maxWidth: 290)
-            }
-            Spacer()
-            Button(action: openServers) {
-                HStack(spacing: 10) {
-                    Text("Manage Servers")
-                    Image(systemName: "arrow.right")
-                }
-                .font(.headline)
-                .foregroundStyle(palette.canvas)
-                .frame(maxWidth: 360, minHeight: 54)
-                .background(Color.primary, in: Capsule())
-            }
-            .buttonStyle(.plain)
+    private func clearExport() {
+        if let url = exportURL, url.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL {
+            try? FileManager.default.removeItem(at: url)
         }
-        .padding(24)
+        exportURL = nil
+    }
+
+    private var connectionWelcome: some View {
+        GeometryReader { space in
+            ScrollView {
+                VStack(spacing: 18) {
+                    Spacer(minLength: 12)
+                    TerminalMark(size: heightClass == .compact ? 54 : 86)
+                    Text("Connect to Codex").font(ChatStyle.title).accessibilityAddTraits(.isHeader)
+                    if let notice = model.notification {
+                        Text(notice).foregroundStyle(.secondary).textSelection(.enabled)
+                    } else {
+                        Text("Connect your server to open your projects and conversations.")
+                            .font(.body).foregroundStyle(.secondary).lineSpacing(3).frame(maxWidth: 290)
+                    }
+                    Spacer(minLength: 12)
+                    Button(action: openServers) {
+                        HStack(spacing: 10) {
+                            Text("Manage Servers")
+                            Image(systemName: "arrow.right").font(.subheadline.weight(.semibold))
+                        }
+                    }
+                    .accessibilityLabel("Manage Servers")
+                    .buttonStyle(ActionPill())
+                    .frame(maxWidth: 370)
+                    Text("Codex Mobile is an independent Codex client.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(22)
+                .frame(maxWidth: .infinity, minHeight: space.size.height)
+            }
+        }
         .multilineTextAlignment(.center)
     }
 
     private var emptyConversation: some View {
-        VStack(spacing: 10) {
-            Spacer()
+        VStack(spacing: 18) {
+            Spacer(minLength: 0)
+            if heightClass != .compact && !composing {
+                TerminalMark(size: 56)
+            }
             Text("What are we working on?")
-                .font(.title.weight(.semibold))
-                .tracking(-0.5)
-                .multilineTextAlignment(.center)
+                .font(ChatStyle.title)
+                .tracking(-0.5).multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            if !composing {
-                Button(action: openModels) {
-                    HStack(spacing: 6) {
-                        Text(model.modelButtonTitle).lineLimit(1)
+            if !composing, heightClass != .compact {
+                Button(action: openProjects) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "folder")
+                        if model.workspacePath.isEmpty {
+                            Text("Projects")
+                        } else {
+                            Text((model.workspacePath as NSString).lastPathComponent).lineLimit(1)
+                        }
                         Image(systemName: "chevron.down").font(.caption2.weight(.bold))
                     }
                     .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 44).padding(.horizontal, 14)
+                    .background(palette.field, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Choose Model")
             }
-            Spacer()
-            Spacer().frame(maxHeight: 44)
+            Spacer(minLength: 0)
+            if !composing && !hasDraft && heightClass != .compact {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        starter("Explore Project", "folder", "Explain the structure of this project and where to start reading. Do not change files.")
+                        starter("Review Changes", "arrow.branch", "Review my uncommitted changes for correctness and risks. Do not change files.")
+                        Button { showsTemplates = true } label: { shortcutLabel("My Prompts", "bookmark") }
+                    }
+                    .padding(.horizontal, ChatStyle.gutter)
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 12)
+            }
         }
-        .padding(.horizontal, 22)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: ChatStyle.readableWidth)
+    }
+
+    private func starter(_ label: LocalizedStringKey, _ symbol: String, _ prompt: String.LocalizationValue) -> some View {
+        Button {
+            model.draft = String(localized: prompt)
+            composing = true
+        } label: { shortcutLabel(label, symbol) }
+    }
+
+    private func shortcutLabel(_ label: LocalizedStringKey, _ symbol: String) -> some View {
+        Label(label, systemImage: symbol)
+            .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            .padding(.horizontal, 15).frame(minHeight: 44)
+            .overlay { Capsule().stroke(palette.hairline, lineWidth: 1) }
+    }
+
+    private func forkAction(for item: TranscriptItem) -> (() -> Void)? {
+        guard model.canFork(after: item) else { return nil }
+        return { Task { await model.fork(after: item) } }
     }
 
     private var transcript: some View {
@@ -212,16 +295,39 @@ struct ConversationView: View {
                         .id(cursor)
                     }
                     ForEach(model.items) { item in
-                        MessageRow(item: item, readAloud: readAloud, isStreaming: model.running && model.items.last?.id == item.id)
+                        MessageRow(item: item, readAloud: readAloud, isStreaming: model.running && model.items.last?.id == item.id,
+                                   onFork: forkAction(for: item))
+                    }
+                    if model.running {
+                        HStack(spacing: 9) {
+                            ProgressView().controlSize(.small)
+                            Text("Working").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                     Color.clear.frame(height: 1).id("transcript-bottom")
-                        .onAppear { pinnedBottom = true }
-                        .onDisappear { pinnedBottom = false }
                 }
-                .frame(maxWidth: 750)
+                .frame(maxWidth: ChatStyle.readableWidth)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
+                .background {
+                    GeometryReader { body in
+                        Color.clear.preference(key: TranscriptBottom.self, value: body.frame(in: .named("reader")).maxY)
+                    }
+                }
+            }
+            .coordinateSpace(name: "reader")
+            .overlayPreferenceValue(TranscriptBottom.self) { bottom in
+                GeometryReader { viewport in
+                    let nearBottom = bottom <= viewport.size.height + 36
+                    Color.clear.onAppear { pinnedBottom = nearBottom }
+                        .onChange(of: nearBottom) { value in
+                            pinnedBottom = value
+                            if value { followTail = true }
+                        }
+                }
+                .allowsHitTesting(false)
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: model.selected?.id) { _ in followTail = true }
@@ -230,7 +336,11 @@ struct ConversationView: View {
                     proxy.scrollTo("transcript-bottom", anchor: .bottom)
                 }
             }
-            .simultaneousGesture(DragGesture().onChanged { _ in followTail = false })
+            .simultaneousGesture(DragGesture().onChanged { drag in
+                if drag.translation.height > 3 { followTail = false }
+            }.onEnded { _ in
+                if pinnedBottom { followTail = true }
+            })
             .overlay(alignment: .bottom) {
                 if !pinnedBottom {
                     Button {
@@ -250,21 +360,52 @@ struct ConversationView: View {
     }
 
     private var composer: some View {
-        ChatGlassGroup(spacing: 5) {
-            VStack(spacing: 7) {
-                if model.state == .ready, showsEffort {
+        ChatGlassGroup(spacing: 6) {
+            VStack(spacing: 2) {
+                if model.state == .ready && showsEffort {
                     modelSelector
+                    effortTrack
                 }
+                if !showsEffort { slashSuggestions }
                 composerField
-                    .frame(height: showsEffort ? 68 : nil, alignment: .bottom)
-                    .opacity(showsEffort ? 0 : 1)
-                    .allowsHitTesting(!showsEffort)
-                    .accessibilityHidden(showsEffort)
-                    .overlay { if showsEffort { effortTrack } }
+            }
+            .padding(6)
+            .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: ChatStyle.composerRadius, style: .continuous)))
+        }
+        .animation(reduceMotion ? nil : ChatStyle.transition, value: expandedComposer)
+        .animation(reduceMotion ? nil : ChatStyle.transition, value: showsEffort)
+    }
+
+    @ViewBuilder
+    private var slashSuggestions: some View {
+        let query = model.draft.lowercased()
+        if query.hasPrefix("/") && !query.contains(" ") && composing {
+            let commands = ["/model", "/project", "/skills", "/prompts"].filter { $0.hasPrefix(query) }
+            if !commands.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Local Shortcuts").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(commands, id: \.self) { command in
+                                Button(command) {
+                                    model.draft = ""
+                                    switch command {
+                                    case "/model": openModels()
+                                    case "/project": openProjects()
+                                    case "/skills": openSkills()
+                                    default: showsTemplates = true
+                                    }
+                                }
+                                .font(.footnote.monospaced()).frame(minHeight: 44)
+                                .padding(.horizontal, 9)
+                            }
+                        }
+                    }
+                }
+                .padding(.top, 5)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: expandedComposer)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsEffort)
     }
 
     private var modelSelector: some View {
@@ -295,7 +436,7 @@ struct ConversationView: View {
             } label: {
                 Image(systemName: "checkmark").font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
-                    .modifier(ChatControlSurface(shape: Circle()))
+                    .background(palette.selection, in: Circle())
             }
             .accessibilityLabel("Return to Message")
         }
@@ -303,47 +444,32 @@ struct ConversationView: View {
     }
 
     private var effortTrack: some View {
-        GeometryReader { geometry in
-            let efforts = model.supportedReasoningEfforts
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
-                ForEach(efforts, id: \.self) { effort in
+                ForEach(model.supportedReasoningEfforts, id: \.self) { effort in
                     let selected = model.displayedReasoningEffort == effort
                     Button {
                         model.chooseModel(model.preferredModel, effort: effort)
                     } label: {
-                        ZStack {
-                            if selected {
-                                Capsule().fill(.tint)
-                                    .matchedGeometryEffect(id: "highlight", in: effortHighlight)
-                                Circle().fill(.white).frame(width: 26, height: 26)
-                                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                            } else {
-                                Circle().fill(Color.secondary.opacity(0.55)).frame(width: 10, height: 10)
+                        Text(reasoningLabel(effort))
+                            .font(.subheadline.weight(selected ? .semibold : .regular))
+                            .lineLimit(1).padding(.horizontal, 12).frame(minWidth: 48, minHeight: 44)
+                            .background {
+                                if selected {
+                                    Capsule().fill(palette.selection)
+                                        .matchedGeometryEffect(id: "highlight", in: effortHighlight)
+                                }
                             }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(Text(reasoningLabel(effort)))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("effort.\(effort)")
                 }
             }
-            .animation(reduceMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.85),
-                       value: model.displayedReasoningEffort)
-            .padding(7)
-            .modifier(ChatControlSurface(shape: Capsule()))
-            .simultaneousGesture(DragGesture().onChanged { drag in
-                guard !efforts.isEmpty, geometry.size.width > 14 else { return }
-                let fraction = (drag.location.x - 7) / (geometry.size.width - 14)
-                let index = Int(min(max(fraction, 0), 1) * CGFloat(efforts.count))
-                let effort = efforts[min(index, efforts.count - 1)]
-                if effort != model.displayedReasoningEffort { model.chooseModel(model.preferredModel, effort: effort) }
-            })
+            .padding(.horizontal, 6)
+            .animation(reduceMotion ? nil : ChatStyle.transition, value: model.displayedReasoningEffort)
         }
-        .frame(height: 68)
-        .padding(.horizontal, 10)
+        .disabled(model.running)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reasoning Effort")
     }
@@ -390,27 +516,22 @@ struct ConversationView: View {
                 }
                 .padding(.leading, 14)
             }
-            ZStack(alignment: .bottom) {
-                TextField(model.running ? String(localized: "Guide the active turn") : (expandedComposer ? String(localized: "Send a message") : composerPlaceholder),
-                          text: $model.draft, axis: .vertical)
-                    .font(.body)
-                    .lineLimit(1...7)
-                    .multilineTextAlignment(expandedComposer || hasDraft ? .leading : .center)
-                    .focused($composing)
-                    .padding(.leading, expandedComposer ? 15 : 49)
-                    .padding(.trailing, expandedComposer ? 15 : trailingComposerInset)
-                    .padding(.top, expandedComposer ? 13 : 9)
-                    .padding(.bottom, expandedComposer ? 56 : 9)
-                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                    .accessibilityIdentifier("composer.message")
-                HStack(spacing: 2) {
+            TextField(model.running ? String(localized: "Guide the active turn") : String(localized: "Message Codex"),
+                      text: $model.draft, axis: .vertical)
+                .font(.body)
+                .lineLimit(1...(heightClass == .compact ? 2 : 6))
+                .multilineTextAlignment(.leading)
+                .focused($composing)
+                .padding(.horizontal, 13).padding(.top, 4)
+                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                .accessibilityIdentifier("composer.message")
+            if !showsEffort {
+                HStack(spacing: 0) {
                     composerActions
                     if expandedComposer { permissionsButton }
-                    Spacer(minLength: 4)
-                    if expandedComposer {
-                        usageButton
-                        effortButton
-                    }
+                    effortButton
+                    Spacer(minLength: 0)
+                    if expandedComposer { usageButton }
                     if model.running { stopButton }
                     if hasDraft && !dictation.listening {
                         sendButton
@@ -418,33 +539,27 @@ struct ConversationView: View {
                         microphoneButton
                     }
                 }
-                .accessibilityHidden(showsEffort)
-                .padding(.horizontal, 4)
-                .padding(.bottom, expandedComposer ? 2 : 0)
+                .padding(.horizontal, 1)
             }
-            .padding(.horizontal, 2)
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 2)
-        .padding(.vertical, expandedComposer ? 4 : 1)
-        .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: expandedComposer ? 27 : 24)))
     }
 
-    private var composerPlaceholder: String {
-        if let name = model.server?.name {
-            return String(format: String(localized: "Work on %@"), name)
-        }
-        return String(localized: "Send a message")
-    }
-
-    private var expandedComposer: Bool { composing || model.draft.contains("\n") }
+    private var expandedComposer: Bool { composing || hasDraft }
 
     private var hasDraft: Bool {
         !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
             model.attachment != nil || model.skillMention != nil
     }
 
-    private var trailingComposerInset: CGFloat { model.running && hasDraft ? 90 : 49 }
+    private func exportHistory(json: Bool) {
+        guard !exporting else { return }
+        exporting = true
+        Task {
+            defer { exporting = false }
+            exportURL = await model.exportHistory(json: json)
+        }
+    }
 
     private var composerActions: some View {
         Menu {
@@ -455,18 +570,28 @@ struct ConversationView: View {
             PhotosPicker(selection: $photo, matching: .images) {
                 Label("Attach Photo", systemImage: "photo")
             }
+            Button(action: openSkills) { Label("MCP & Skills", systemImage: "puzzlepiece.extension") }
+            Button { showsTemplates = true } label: { Label("My Prompts", systemImage: "bookmark") }
+                .accessibilityIdentifier("workspace.prompts")
+            if model.selected != nil && model.running {
+                Button {
+                    model.enqueueDraft()
+                    composing = false
+                } label: { Label("Queue After This Turn", systemImage: "text.badge.plus") }
+                .disabled(!hasDraft || model.busy)
+                .accessibilityIdentifier("composer.enqueue")
+            }
             if !model.items.isEmpty {
-                Button {
-                    exportFormat = "markdown"
-                    export = true
-                } label: { Label("Export Loaded Messages as Markdown", systemImage: "square.and.arrow.up") }
-                Button {
-                    exportFormat = "json"
-                    export = true
-                } label: { Label("Export Loaded Messages as JSON", systemImage: "doc.text") }
+                Menu {
+                    Button("Markdown") { exportHistory(json: false) }
+                    Button("JSON") { exportHistory(json: true) }
+                } label: { Label("Export Conversation", systemImage: "square.and.arrow.up") }
+                .disabled(exporting || model.loadingThread || model.state != .ready)
+                .accessibilityIdentifier("composer.export")
             }
         } label: {
-            Image(systemName: "plus").font(.system(size: 22, weight: .medium))
+            Image(systemName: "plus").font(.system(size: 18, weight: .medium))
+                .frame(width: 34, height: 34).background(palette.selection, in: Circle())
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel("Conversation Actions")
@@ -478,7 +603,7 @@ struct ConversationView: View {
         } label: {
             Image(systemName: "shield")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(scheme == .dark ? Color.yellow : Color.orange)
+                .foregroundStyle(.secondary)
                 .frame(width: 42, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Execution Permissions")
@@ -532,16 +657,26 @@ struct ConversationView: View {
 
     private var effortButton: some View {
         Button {
-            if model.supportedReasoningEfforts.isEmpty {
+            if model.supportedReasoningEfforts.isEmpty || model.running {
+                showsEffort = false
                 openModels()
             } else {
                 showsEffort.toggle()
             }
         } label: {
-            Image(systemName: "speedometer").font(.system(size: 20, weight: .medium))
-                .frame(width: 41, height: 44).contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Image(systemName: "slider.horizontal.3").font(.system(size: 16, weight: .medium))
+                if !typeSize.isAccessibilitySize {
+                    Text(model.modelButtonTitle == "Choose Model" ? String(localized: "Choose Model") : model.modelButtonTitle)
+                        .font(.footnote.weight(.semibold)).lineLimit(1).truncationMode(.tail)
+                }
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Adjust Reasoning Effort")
+        .accessibilityValue(model.modelButtonTitle)
         .accessibilityIdentifier("composer.effort")
         .disabled(model.state != .ready)
     }
@@ -608,10 +743,65 @@ struct ConversationView: View {
         .disabled(model.state != .ready || model.busy || model.loadingThread || !hasDraft)
     }
 
+    private var queueButton: some View {
+        Button { showsQueue = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "text.badge.plus")
+                Text("Queue").font(.footnote.weight(.semibold))
+                Text(model.queuedMessages.count.formatted()).font(.footnote.monospacedDigit())
+                if model.queuedMessages.contains(where: { $0.uncertain }) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+            }
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .modifier(ChatControlSurface(shape: Capsule()))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("queue.open")
+    }
+
+    private var queueSheet: some View {
+        NavigationStack {
+            List {
+                if model.queuedMessages.contains(where: { $0.uncertain }) {
+                    Section {
+                        Label("Delivery unknown. Check the conversation before removing this item. It will not be resent automatically.", systemImage: "exclamationmark.triangle")
+                            .font(.callout)
+                    }
+                }
+                ForEach(model.queuedMessages, id: \.id) { queued in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(queued.uncertain ? "Delivery Unknown" : "Queued")
+                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            if queued.image != nil {
+                                Label("Queued Photo", systemImage: "photo").font(.footnote)
+                            }
+                            if let name = queued.skill?["name"].string {
+                                Label(name, systemImage: "puzzlepiece.extension").font(.footnote)
+                            }
+                            if !queued.text.isEmpty { Text(queued.text).textSelection(.enabled) }
+                        }
+                        Spacer()
+                        Button(role: .destructive) { model.removeQueuedMessage(queued.id) } label: {
+                            Image(systemName: "trash").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Remove")
+                    }
+                }
+                Button("Resume Queue") { model.resumeQueue() }
+                    .disabled(model.running || model.state != .ready || model.queuedMessages.isEmpty ||
+                              model.queuedMessages.contains(where: { $0.uncertain }))
+            }
+            .navigationTitle("Queue")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showsQueue = false } } }
+        }
+    }
+
     private var approvalMenu: some View {
         Menu {
             ForEach(model.approvals) { request in
-                Button(request.title) { approval = request }
+                Button(LocalizedStringKey(request.title)) { approval = request }
             }
         } label: {
             Label("\(model.approvals.count) Pending Approvals", systemImage: "hand.raised")
@@ -625,9 +815,17 @@ struct ConversationView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    LabeledContent("Conversation", value: request.threadID)
+                    HStack(spacing: 12) {
+                        WorkspaceBadge(symbol: request.isFileChange ? "doc.text" : "terminal")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Conversation").font(.caption).foregroundStyle(.secondary)
+                            Text(request.threadID).font(.footnote.monospaced()).textSelection(.enabled)
+                        }
+                    }
                     if !request.details.isEmpty {
-                        Text(request.details).font(.body.monospaced()).textSelection(.enabled)
+                        Text(request.details).font(.callout.monospaced()).textSelection(.enabled)
+                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(palette.field, in: RoundedRectangle(cornerRadius: ChatStyle.bodyRadius))
                     }
                     let change = model.affectedChange(for: request)
                     if let change {
@@ -647,15 +845,15 @@ struct ConversationView: View {
                         approval = nil
                         Task { await model.decide(request, allow: true) }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!request.hasScope && change == nil)
+                    .buttonStyle(ActionPill())
+                    .disabled((!request.hasScope && change == nil) || !model.approvals.contains(request) || model.state != .ready)
                     Button("Decline", role: .destructive) {
                         approval = nil
                         Task { await model.decide(request, allow: false) }
                     }
                 }.padding(20)
             }
-            .navigationTitle(request.title)
+            .navigationTitle(LocalizedStringKey(request.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { approval = nil } } }
         }
@@ -663,12 +861,13 @@ struct ConversationView: View {
 
     private func noticeBar(_ notice: String) -> some View {
         HStack(alignment: .top) {
-            Text(notice).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
-            Button { model.dismissNotice() } label: { Image(systemName: "xmark") }
+            Image(systemName: "info.circle").foregroundStyle(.secondary).padding(.top, 12)
+            Text(notice).font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+            Button { model.dismissNotice() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
                 .accessibilityLabel("Dismiss Notice")
         }
-        .padding(12)
-        .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: 18)))
+        .padding(.leading, 12)
+        .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: ChatStyle.bodyRadius)))
     }
 
     private func empty<Actions: View>(symbol: String, title: LocalizedStringKey, message: String,
@@ -686,22 +885,11 @@ struct ConversationView: View {
     }
 }
 
-private struct ThreadExport: FileDocument {
-    static let readableContentTypes: [UTType] = [.plainText, .json]
-    let data: Data
-
-    init(items: [TranscriptItem], format: String) {
-        if format == "json" {
-            let content = items.map { ["id": $0.id, "type": $0.kind, "text": $0.text, "details": $0.details] }
-            data = (try? JSONSerialization.data(withJSONObject: content, options: [.prettyPrinted, .sortedKeys])) ?? Data()
-        } else {
-            let text = items.map { "## \($0.kind)\n\n\($0.text)\n\n\($0.details)" }.joined(separator: "\n\n")
-            data = Data(text.utf8)
-        }
+private struct TranscriptBottom: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
-
-    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
 private struct ExecutionPermissionsView: View {
@@ -744,6 +932,103 @@ private struct CompactContextPopover: ViewModifier {
             content.presentationCompactAdaptation(.popover)
         } else {
             content.presentationDetents([.medium])
+        }
+    }
+}
+
+/// These are personal, on-device shortcuts. Inserting a prompt never sends it.
+private struct PromptLibrary: View {
+    let insert: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("personalPromptLibrary") private var stored = Data()
+    @State private var editing: Prompt?
+    @State private var confirmRemoval: Prompt?
+
+    private struct Prompt: Codable, Identifiable {
+        var id = UUID()
+        var name = ""
+        var text = ""
+    }
+
+    private var prompts: [Prompt] {
+        (try? JSONDecoder().decode([Prompt].self, from: stored)) ?? []
+    }
+
+    private func store(_ updated: [Prompt]) {
+        if let encoded = try? JSONEncoder().encode(updated) { stored = encoded }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(prompts) { prompt in
+                        Button {
+                            insert(prompt.text)
+                            dismiss()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(prompt.name).font(.headline)
+                                Text(prompt.text).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(allowsFullSwipe: false) {
+                            Button("Remove", role: .destructive) { confirmRemoval = prompt }
+                            Button("Edit") { editing = prompt }
+                        }
+                        .contextMenu {
+                            Button("Edit") { editing = prompt }
+                            Button("Remove", role: .destructive) { confirmRemoval = prompt }
+                        }
+                    }
+                    Button { editing = Prompt() } label: { Label("New Prompt", systemImage: "plus") }
+                } footer: {
+                    Text("Stored on this device. Tap a prompt to insert it without sending.")
+                }
+            }
+            .navigationTitle("My Prompts")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(item: $editing) { prompt in
+                PromptEditor(prompt: prompt) { updated in
+                    var values = prompts
+                    if let index = values.firstIndex(where: { $0.id == updated.id }) {
+                        values[index] = updated
+                    } else { values.append(updated) }
+                    store(values)
+                }
+            }
+            .alert("Remove Prompt?", isPresented: Binding(
+                get: { confirmRemoval != nil }, set: { if !$0 { confirmRemoval = nil } }
+            ), presenting: confirmRemoval) { prompt in
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive) { store(prompts.filter { $0.id != prompt.id }) }
+            }
+        }
+    }
+
+    private struct PromptEditor: View {
+        @State var prompt: Prompt
+        let save: (Prompt) -> Void
+        @Environment(\.dismiss) private var dismiss
+
+        var body: some View {
+            NavigationStack {
+                Form {
+                    TextField("Name", text: $prompt.name)
+                    TextField("Prompt", text: $prompt.text, axis: .vertical).lineLimit(5...18)
+                }
+                .navigationTitle("Prompt")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { save(prompt); dismiss() }
+                            .disabled(prompt.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                      prompt.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
         }
     }
 }

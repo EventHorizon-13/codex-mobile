@@ -1,0 +1,59 @@
+{
+  "fill": {
+    "solid": "srgb:0.07059,0.09412,0.15294,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Ground.svg",
+          "name": "Ground",
+          "glass": false
+        }
+      ],
+      "name": "Backdrop",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Arc.svg",
+          "name": "Arc",
+          "glass": true
+        },
+        {
+          "image-name": "Command.svg",
+          "name": "Command",
+          "glass": true
+        }
+      ],
+      "name": "Structure",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.25
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Beam.svg",
+          "name": "Beam",
+          "glass": true
+        }
+      ],
+      "name": "Accent",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.25
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

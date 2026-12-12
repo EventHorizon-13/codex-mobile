@@ -1,3 +1,5 @@
+<img src="Assets.xcassets/TerminalMark.imageset/TerminalMark@3x.png" width="96" alt="Prism, the Codex Mobile terminal mark" />
+
 # Codex Mobile for iPhone and iPad
 
 [中文使用说明](../docs/native-ios/README.zh-CN.md) · [Requirements and verification](../docs/native-ios/requirements.md)
@@ -40,6 +42,6 @@ The app reads the server's configured model list. Model provider credentials and
 - `App` contains SwiftUI screens, the workspace state machine, Keychain storage and the SQLite drafts and pins store.
 - `Protocol` contains the standalone JSON-RPC adapter and transcript reducer.
 - `Tests` contains executable Swift package tests. `UITests` tests the server setup flow on a simulator.
-- `Brand` contains three editable icon proposals awaiting a visual decision.
+- [Prism](Brand/README.md) (B) is the selected identity. The iOS asset catalog supplies the app icon, launch mark, and in-app symbol. The layered sources are included; native Icon Composer and device verification remain pending.
 
 The existing MIT-licensed repository contains the native sources on a development branch. Any later relicensing or full-project release is a separate decision.

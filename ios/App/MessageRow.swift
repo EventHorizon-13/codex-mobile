@@ -6,7 +6,9 @@ struct MessageRow: View {
     let item: TranscriptItem
     let readAloud: (String) -> Void
     var isStreaming = false
+    var onFork: (() -> Void)? = nil
     @State private var wrapCode = true
+    @AppStorage("compact") private var compact = false
     @State private var copied = false
     @State private var preview: RichPreviewRequest?
     @Environment(\.colorScheme) private var scheme
@@ -20,13 +22,13 @@ struct MessageRow: View {
                 .foregroundStyle(palette.userText)
                 .lineSpacing(3)
                 .textSelection(.enabled)
-                .padding(.horizontal, 15).padding(.vertical, 11)
-                .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 22))
-                .padding(.leading, 34)
+                .padding(.horizontal, compact ? 13 : 16).padding(.vertical, compact ? 8 : 12)
+                .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+                .padding(.leading, compact ? 24 : 40)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityLabel("You: \(item.text)")
         case "agentMessage":
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
                 richText(item.text)
                 if !item.text.isEmpty, !isStreaming {
                     HStack(spacing: 1) {
@@ -52,6 +54,12 @@ struct MessageRow: View {
                             Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
                         }
                         .accessibilityLabel("Share Response")
+                        if let onFork {
+                            Button(action: onFork) {
+                                Image(systemName: "arrow.branch").frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel("Fork After This Turn")
+                        }
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -72,7 +80,7 @@ struct MessageRow: View {
         case "mcpToolCall":
             disclosure("MCP Tool", icon: "puzzlepiece.extension")
         default:
-            if !item.text.isEmpty { disclosure(item.kind, icon: "ellipsis.circle") }
+            if !item.text.isEmpty || !item.details.isEmpty { disclosure(item.kind, icon: "ellipsis.circle") }
         }
     }
 
@@ -89,19 +97,29 @@ struct MessageRow: View {
                 }
             }
         } label: {
-            Label(title, systemImage: icon).font(.subheadline.weight(.medium))
+            HStack(spacing: 11) {
+                Image(systemName: icon).font(.subheadline.weight(.medium))
+                    .frame(width: 24).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(LocalizedStringKey(title)).font(.subheadline.weight(.medium))
+                    if !item.text.isEmpty {
+                        Text(item.text.prefix(180)).font(.caption.monospaced()).lineLimit(1)
+                            .truncationMode(.middle).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 4)
+                if isStreaming { ProgressView().controlSize(.small) }
+            }
+            .frame(minHeight: 44)
         }
-        .padding(.leading, 12)
-        .padding(.vertical, 5)
-        .foregroundStyle(.secondary)
-        .overlay(alignment: .leading) {
-            Capsule().fill(palette.hairline).frame(width: 2)
-        }
+        .tint(.secondary)
+        .padding(.horizontal, 12).padding(.vertical, compact ? 3 : 8)
+        .background(palette.field, in: RoundedRectangle(cornerRadius: ChatStyle.bodyRadius, style: .continuous))
     }
 
     private func richText(_ message: String) -> some View {
         let blocks = ConversationMarkdown.blocks(message)
-        return VStack(alignment: .leading, spacing: 15) {
+        return VStack(alignment: .leading, spacing: compact ? 10 : 16) {
             ForEach(blocks.indices, id: \.self) { index in
                 switch blocks[index] {
                 case .paragraph(let text):
@@ -110,7 +128,8 @@ struct MessageRow: View {
                     prose(text).font(level == 1 ? .title2.weight(.semibold) : .headline)
                         .accessibilityAddTraits(.isHeader)
                 case .quote(let text):
-                    prose(text).foregroundStyle(.secondary).padding(.leading, 10)
+                    prose(text).foregroundStyle(.secondary).padding(.leading, 13)
+                        .overlay(alignment: .leading) { Capsule().fill(palette.hairline).frame(width: 3) }
                 case .code(let language, let text):
                     code(text, language: language)
                 case .table(let rows):
@@ -145,7 +164,7 @@ struct MessageRow: View {
         let formulas = ConversationMarkdown.inlineMath(text)
         return VStack(alignment: .leading, spacing: 6) {
             Text(styled)
-                .lineSpacing(5)
+                .lineSpacing(compact ? 3 : 5)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .environment(\.openURL, OpenURLAction { url in
@@ -167,7 +186,7 @@ struct MessageRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(language.isEmpty ? String(localized: "Plain text") : language)
-                    .font(.subheadline.weight(.semibold)).lineLimit(1)
+                    .font(.footnote.monospaced().weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 if let kind = RichPreviewRequest.Kind(language: language) {
                     Button {
@@ -181,14 +200,15 @@ struct MessageRow: View {
                 }
                 Button { wrapCode.toggle() } label: {
                     Image(systemName: wrapCode ? "text.alignleft" : "arrow.left.and.right")
-                        .frame(width: 39, height: 42)
+                        .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(wrapCode ? "Disable Line Wrapping" : "Wrap Lines")
                 Button { UIPasteboard.general.string = text } label: {
-                    Image(systemName: "doc.on.doc").frame(width: 39, height: 42)
+                    Image(systemName: "doc.on.doc").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Copy Code")
             }
+            Divider().padding(.horizontal, -14)
             if wrapCode {
                 HighlightedSourceView(text: text, language: language)
             } else {
@@ -199,7 +219,7 @@ struct MessageRow: View {
         }
         .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 17)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.field, in: RoundedRectangle(cornerRadius: 21))
+        .background(palette.field, in: RoundedRectangle(cornerRadius: ChatStyle.bodyRadius, style: .continuous))
         .buttonStyle(.plain)
     }
 }

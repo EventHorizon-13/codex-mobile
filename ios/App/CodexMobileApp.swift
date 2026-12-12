@@ -19,10 +19,11 @@ struct CodexMobileApp: App {
             Group {
                 if appLock && !unlocked {
                     VStack(spacing: 20) {
-                        Image(systemName: "lock.shield").font(.largeTitle)
+                        TerminalMark(size: 72)
+                        Image(systemName: "lock.fill").font(.headline).foregroundStyle(.secondary)
                         Text("Codex Mobile Is Locked").font(.title2.weight(.semibold))
                         Button("Unlock", action: unlock)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(ActionPill()).frame(maxWidth: 320)
                             .disabled(authenticating)
                         if let lockError { Text(lockError).foregroundStyle(.secondary) }
                     }
@@ -34,7 +35,8 @@ struct CodexMobileApp: App {
                 }
             }
             .preferredColorScheme(theme == "system" ? nil : theme == "light" ? .light : .dark)
-            .tint(ChatTheme.color(accent) ?? (accent == "purple" ? .purple : accent == "teal" ? .teal : .blue))
+            .tint(ChatTheme.tint(accent))
+            .accentColor(ChatTheme.tint(accent))
             .environment(\.chatBackground, theme == "black" ? .black : ChatTheme.color(chatBackground))
             .onChange(of: phase) { newPhase in
                 model.setForeground(newPhase == .active)
@@ -96,6 +98,22 @@ struct ChatTheme: Codable, FileDocument {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return FileWrapper(regularFileWithContents: try encoder.encode(self))
+    }
+
+    @MainActor static func contrastingScheme(for background: Color?) -> ColorScheme? {
+        guard let background else { return nil }
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(background).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
+        func linear(_ component: CGFloat) -> Double {
+            let value = Double(component)
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        return luminance < 0.179 ? .dark : .light
+    }
+
+    static func tint(_ value: String) -> Color {
+        color(value) ?? (value == "purple" ? .purple : value == "teal" ? .teal : .blue)
     }
 
     static func color(_ hex: String) -> Color? {

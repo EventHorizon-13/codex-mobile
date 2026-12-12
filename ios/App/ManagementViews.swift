@@ -14,20 +14,38 @@ struct ServerManagementView: View {
         NavigationStack {
             List {
                 if let error { Text(error).foregroundStyle(.secondary) }
+                if model.servers.isEmpty {
+                    VStack(spacing: 13) {
+                        WorkspaceBadge(symbol: "server.rack")
+                        Text("Connect to Codex").font(ChatStyle.heading)
+                        Text("Connect with a WSS address and a bearer token, or use an existing HTTPS web gateway.")
+                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                    .padding(.vertical, 16).frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+                }
                 ForEach(model.servers) { profile in
                     Button {
                         model.switchServer(profile)
                         dismiss()
                     } label: {
-                        HStack {
+                        HStack(spacing: 12) {
+                            WorkspaceBadge(symbol: profile.isWebGateway ? "globe" : "server.rack")
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(profile.name).fontWeight(.medium)
+                                Text(profile.name).fontWeight(.medium).foregroundStyle(.primary)
                                 Text(profile.address).font(.caption).foregroundStyle(.secondary)
+                                    .lineLimit(1).truncationMode(.middle)
                             }
-                            Spacer()
-                            if profile.id == model.server?.id { Image(systemName: "checkmark") }
+                            Spacer(minLength: 2)
+                            if profile.id == model.server?.id {
+                                StatusDot(connected: model.state == .ready)
+                                Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.tint)
+                            }
                         }
+                        .padding(.vertical, 6).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(profile.id == model.server?.id ? .isSelected : [])
                     .swipeActions {
                         Button("Remove", role: .destructive) { remove = profile }
                         Button("Edit") { editing = profile; showEditor = true }.tint(.indigo)
@@ -37,10 +55,12 @@ struct ServerManagementView: View {
                         Button("Remove Server", role: .destructive) { remove = profile }
                     }
                 }
-                Button {
-                    editing = nil
-                    showEditor = true
-                } label: { Label("Add Server", systemImage: "plus") }
+                Section {
+                    Button {
+                        editing = nil
+                        showEditor = true
+                    } label: { Label("Add Server", systemImage: "plus.circle.fill").frame(minHeight: 44) }
+                }
                 if let profile = model.server {
                     Button("Disconnect from \(profile.name)") { model.switchServer(nil) }
                 }
@@ -83,7 +103,7 @@ private struct ServerEditor: View {
             Form {
                 Section {
                     TextField("Name", text: $name)
-                    TextField("https://codex.example.com", text: $address)
+                    TextField("wss://codex.example.com", text: $address)
                         .accessibilityIdentifier("server.address")
                         .textContentType(.URL)
                         .keyboardType(.URL)
@@ -97,7 +117,12 @@ private struct ServerEditor: View {
                 } header: {
                     Text("Connection")
                 } footer: {
-                    Text("Use your Codex-Mobile-Web HTTPS address and its enrollment token to open existing conversations.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Connect with a WSS address and a bearer token, or use an existing HTTPS web gateway.")
+                        if editing != nil {
+                            Text("Changing the address or credential creates a separate connection. Leave the token empty to keep it.")
+                        }
+                    }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
@@ -109,7 +134,8 @@ private struct ServerEditor: View {
                     Button("Save") {
                         do { try onSave(name, address, token); dismiss() }
                         catch { self.error = error.localizedDescription }
-                    }.disabled(address.isEmpty)
+                    }.disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                               (editing?.address != address && token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
             .onAppear {
@@ -141,7 +167,7 @@ struct ProjectView: View {
                     Section("Working Directory for New Conversations") {
                         if !model.gatewayWorkspaces.isEmpty {
                             ForEach(model.gatewayWorkspaces, id: \.self) { directory in
-                                Button(directory) { model.workspacePath = directory; dismiss() }
+                                directoryRow(directory)
                             }
                         }
                         TextField("/path/to/project", text: $path)
@@ -159,7 +185,7 @@ struct ProjectView: View {
                     if !saved.isEmpty {
                         Section("Saved Directories") {
                             ForEach(saved, id: \.self) { directory in
-                                Button(directory) { model.workspacePath = directory; dismiss() }
+                                directoryRow(directory)
                             }
                             .onDelete { offsets in
                                 update(saved.enumerated().filter { !offsets.contains($0.offset) }.map { $0.element })
@@ -172,6 +198,26 @@ struct ProjectView: View {
             .doneToolbar()
             .onAppear { path = model.workspacePath }
         }
+    }
+
+    private func directoryRow(_ directory: String) -> some View {
+        Button { model.workspacePath = directory; dismiss() } label: {
+            HStack(spacing: 12) {
+                WorkspaceBadge(symbol: "folder")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text((directory as NSString).lastPathComponent).font(.body.weight(.medium)).lineLimit(1)
+                    Text(directory).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .lineLimit(2).truncationMode(.middle)
+                }
+                Spacer(minLength: 4)
+                if directory == model.workspacePath {
+                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.tint)
+                }
+            }
+            .padding(.vertical, 5).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(directory == model.workspacePath ? .isSelected : [])
     }
 
     private func update(_ values: [String]) {
@@ -218,6 +264,14 @@ struct ModelsView: View {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                     }
+                    if model.running {
+                        Label("Choose a model after this turn finishes.", systemImage: "clock")
+                            .font(.footnote).foregroundStyle(.secondary).padding(12)
+                    }
+                    if !query.isEmpty && modelIDs.isEmpty && !loading {
+                        Label("No matching models", systemImage: "magnifyingglass")
+                            .font(.callout).foregroundStyle(.secondary).padding(20)
+                    }
                     if query.isEmpty {
                         modelButton("Server Default", value: nil, subtitle: nil)
                         Toggle("Include hidden models", isOn: $includeHidden)
@@ -226,11 +280,14 @@ struct ModelsView: View {
                             .disabled(loading)
                             .onChange(of: includeHidden) { _ in Task { await load() } }
                     }
-                    ForEach(modelIDs, id: \.self) { id in
-                        let row = models.first { $0["model"].string == id }
-                        let name = row?["displayName"].string ?? id
-                        let parts = name.components(separatedBy: " · ")
-                        modelButton(parts.last ?? name, value: id, subtitle: row.flatMap(providerLabel) ?? (parts.count > 1 ? parts.first : nil))
+                    ForEach(providerGroups, id: \.name) { group in
+                        Text(group.name)
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 6)
+                        ForEach(group.models, id: \.id) { row in
+                            modelButton(row.title, value: row.id, subtitle: row.title == row.id ? nil : row.id)
+                        }
                     }
                     if cursor != nil {
                         Button("More Models") { Task { await load(more: true) } }
@@ -255,11 +312,37 @@ struct ModelsView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await load() }
-            if !levels.isEmpty { effortPicker }
+            if !levels.isEmpty { effortPicker.disabled(model.running) }
         }
         .background(palette.canvas.ignoresSafeArea())
         .task { await load() }
         .presentationBackgroundForModels(palette.canvas)
+    }
+
+    private struct ModelChoice: Identifiable {
+        let id: String
+        let title: String
+    }
+
+    private struct ProviderGroup {
+        let name: String
+        var models: [ModelChoice]
+    }
+
+    private var providerGroups: [ProviderGroup] {
+        var groups: [ProviderGroup] = []
+        let visible = Set(modelIDs)
+        var seen = Set<String>()
+        for entry in models {
+            guard let id = entry["model"].string, visible.contains(id), seen.insert(id).inserted else { continue }
+            let provider = providerLabel(entry) ?? model.server?.name ?? String(localized: "Models")
+            let name = entry["displayName"].string ?? id
+            let choice = ModelChoice(id: id, title: name.components(separatedBy: " · ").last ?? name)
+            if let index = groups.firstIndex(where: { $0.name == provider }) {
+                groups[index].models.append(choice)
+            } else { groups.append(ProviderGroup(name: provider, models: [choice])) }
+        }
+        return groups
     }
 
     private func providerLabel(_ entry: JSONValue) -> String? {
@@ -292,7 +375,11 @@ struct ModelsView: View {
     private var search: some View {
         HStack(spacing: 9) {
             Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(.secondary)
-            TextField("Search Models", text: $query).textInputAutocapitalization(.never)
+            TextField("Search Models", text: $query).textInputAutocapitalization(.never).autocorrectionDisabled()
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .accessibilityLabel("Clear Search")
+            }
         }
         .padding(.horizontal, 15).frame(minHeight: 44)
         .modifier(ChatControlSurface(shape: Capsule()))
@@ -314,7 +401,7 @@ struct ModelsView: View {
                 }
                 Spacer(minLength: 8)
                 if checked {
-                    Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
+                    Image(systemName: "checkmark.circle.fill").font(.headline).foregroundStyle(.tint)
                 }
             }
             .padding(.horizontal, 13).padding(.vertical, 9)
@@ -323,6 +410,7 @@ struct ModelsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(model.running || model.state != .ready)
         .accessibilityLabel(value == nil ? Text("Server Default") : Text(name))
         .accessibilityAddTraits(checked ? .isSelected : [])
     }
@@ -411,12 +499,18 @@ struct ExtensionsView: View {
                                                               "path": .string(path)])
                                 dismiss()
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(name)
-                                    if let description = row.element["description"].string {
-                                        Text(description).font(.caption).foregroundStyle(.secondary)
+                                HStack(spacing: 12) {
+                                    WorkspaceBadge(symbol: "sparkles")
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(name).font(.body.weight(.medium))
+                                        if let description = row.element["description"].string {
+                                            Text(description).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                                        }
                                     }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "plus").foregroundStyle(.tint)
                                 }
+                                .padding(.vertical, 6).contentShape(Rectangle())
                             }
                         }
                     }
@@ -457,12 +551,12 @@ struct ExtensionsView: View {
         do {
             let result = try await model.rpc("skills/list", params)
             skills = result["data"].array.flatMap { $0["skills"].array }.filter { $0["enabled"].boolean != false }
-            skillError = skills.isEmpty ? "No enabled skills were returned." : nil
+            skillError = skills.isEmpty ? String(localized: "No enabled skills were returned.") : nil
         } catch { skillError = error.localizedDescription }
         do {
             let result = try await model.rpc("mcpServerStatus/list", ["limit": .number(50)])
             mcp = result["data"].array
-            mcpError = mcp.isEmpty ? "No MCP servers were returned." : nil
+            mcpError = mcp.isEmpty ? String(localized: "No MCP servers were returned.") : nil
         } catch { mcpError = error.localizedDescription }
     }
 }
@@ -478,10 +572,21 @@ struct SettingsView: View {
     @State private var importingTheme = false
     @State private var exportingTheme = false
     @State private var themeError: String?
+    @State private var clearing = false
+
+    private var allowsManagement: Bool {
+        model.state == .ready && !model.usesWebGateway &&
+            ["settings", "devices", "chatAdapter"].contains { model.mobileCapabilities[$0]?.boolean == true }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    themePreview
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                }
                 Section("Appearance") {
                     Menu {
                         themeChoice("System", value: "system")
@@ -490,7 +595,7 @@ struct SettingsView: View {
                         themeChoice("Pure Black", value: "black")
                     } label: {
                         HStack {
-                            Text("Theme")
+                            Label("Theme", systemImage: "circle.lefthalf.filled")
                             Spacer()
                             Text(themeLabel).foregroundStyle(.secondary)
                             Image(systemName: "chevron.up.chevron.down")
@@ -514,17 +619,44 @@ struct SettingsView: View {
                     ), supportsOpacity: false)
                     .disabled(theme == "black")
                     Toggle("Compact Conversations", isOn: $compact)
-                    Button("Import Theme") { importingTheme = true }
-                    Button("Export Theme") { exportingTheme = true }
-                    Button("Reset Appearance") { applyTheme(ChatTheme()) }
+                    DisclosureGroup("Theme Files") {
+                        Button { importingTheme = true } label: { Label("Import Theme", systemImage: "square.and.arrow.down") }
+                        Button { exportingTheme = true } label: { Label("Export Theme", systemImage: "square.and.arrow.up") }
+                        Button("Reset Appearance") { applyTheme(ChatTheme()) }
+                    }
                 }
-                Section("Privacy") { Toggle("Require Device Authentication", isOn: $appLock) }
+                Section {
+                    NavigationLink {
+                        BridgeSettingsView(model: model)
+                    } label: {
+                        Label("Server Management", systemImage: "server.rack")
+                    }
+                    .disabled(!allowsManagement)
+                } footer: {
+                    if !allowsManagement { Text("Connect to a compatible Bridge to manage providers and devices.") }
+                }
+                Section("Privacy") {
+                    Toggle(isOn: $appLock) { Label("Require Device Authentication", systemImage: "lock") }
+                }
+                Section {
+                    Stepper(value: $model.cacheLimitMB, in: 32...2048, step: 32) {
+                        LabeledContent("Cache Limit", value: "\(model.cacheLimitMB) MB")
+                    }
+                    .accessibilityIdentifier("settings.cache")
+                    Button("Clear Local Cache", role: .destructive) { clearing = true }.disabled(model.server == nil)
+                } footer: {
+                    Text("Only the current connection’s local cache is cleared. Drafts, queued messages and server history are kept.")
+                }
                 Section {
                     NavigationLink { AboutView(model: model) } label: { Label("About", systemImage: "info.circle") }
                 }
             }
             .navigationTitle("Settings")
             .doneToolbar()
+            .confirmationDialog("Clear Local Cache?", isPresented: $clearing, titleVisibility: .visible) {
+                Button("Clear Local Cache", role: .destructive) { model.clearCache() }
+                Button("Cancel", role: .cancel) {}
+            }
             .fileImporter(isPresented: $importingTheme, allowedContentTypes: [.json]) { result in
                 do {
                     let url = try result.get()
@@ -546,6 +678,59 @@ struct SettingsView: View {
                 Button("OK", role: .cancel) { themeError = nil }
             } message: { Text(themeError ?? "") }
         }
+    }
+
+    private var themePreview: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                TerminalMark(size: 34)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Codex Mobile").font(ChatStyle.heading)
+                    Text(themeLabel).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "arrow.up").font(.body.bold()).foregroundStyle(.white)
+                    .frame(width: 33, height: 33).background(ChatTheme.tint(accent), in: Circle())
+                    .accessibilityHidden(true)
+            }
+            HStack(spacing: 9) {
+                preset("System", theme: ChatTheme())
+                preset("Paper", theme: ChatTheme(appearance: "light", accent: "856336", background: "faf6ee"))
+                preset("Dusk", theme: ChatTheme(appearance: "dark", accent: "b2a2ff", background: "181725"))
+                preset("Pure Black", theme: ChatTheme(appearance: "black", accent: "teal"))
+            }
+            .accessibilityIdentifier("theme.presets")
+        }
+        .padding(16)
+        .environment(\.colorScheme, theme == "black" ? .dark : ChatTheme.contrastingScheme(for: ChatTheme.color(chatBackground)) ?? scheme)
+        .background(theme == "black" ? Color.black : ChatTheme.color(chatBackground) ?? ChatPalette(scheme: scheme).canvas,
+                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func preset(_ name: LocalizedStringKey, theme value: ChatTheme) -> some View {
+        let selected = theme == value.appearance && accent == value.accent && chatBackground == value.background
+        return Button {
+            let density = compact
+            applyTheme(value)
+            compact = density
+        } label: {
+            VStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(value.appearance == "black" ? Color.black : ChatTheme.color(value.background) ?? Color(uiColor: .secondarySystemBackground))
+                    .frame(height: 38)
+                    .overlay {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle.fill")
+                            .font(.headline).foregroundStyle(ChatTheme.tint(value.accent))
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12).stroke(selected ? ChatTheme.tint(value.accent) : Color.secondary.opacity(0.3), lineWidth: selected ? 2 : 0.5)
+                    }
+                Text(name).font(.caption2.weight(.medium)).lineLimit(2).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func applyTheme(_ value: ChatTheme) {
@@ -608,10 +793,7 @@ private struct AboutView: View {
         Form {
             Section {
                 VStack(spacing: 10) {
-                    Image(systemName: "terminal.fill")
-                        .font(.system(size: 32, weight: .semibold))
-                        .frame(width: 68, height: 68)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    TerminalMark(size: 76)
                     Text("Codex Mobile").font(.title2.weight(.semibold))
                     Text("Your Codex. Anywhere.").font(.subheadline).foregroundStyle(.secondary)
                 }

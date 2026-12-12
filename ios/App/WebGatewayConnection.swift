@@ -8,7 +8,14 @@ final class WebGatewayConnection {
         let timeout: Task<Void, Never>
     }
 
-    private let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
+    // Never reuse a session cookie across profiles, including two accounts
+    // on the same host. Attach only this login's cookie to its own upgrade.
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
+    }()
     private var socket: URLSessionWebSocketTask?
     private var reader: Task<Void, Never>?
     private var pending: [Int: Pending] = [:]
@@ -40,8 +47,7 @@ final class WebGatewayConnection {
         if !fixture, let secret = authenticated["deviceSecret"].string {
             try ServerProfiles.setToken(secret, for: profileID, slot: "web-device")
         }
-        guard let sessionToken = authenticated["sessionToken"].string,
-              var endpoint = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+        guard var endpoint = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw AppServerConnection.Failure.malformed
         }
         endpoint.scheme = allowsSimulatorGateway(url) ? "ws" : "wss"
@@ -51,10 +57,18 @@ final class WebGatewayConnection {
         var request = URLRequest(url: wss)
         request.setValue("\(url.scheme ?? "https")://\(host)\(url.port.map { ":\($0)" } ?? "")", forHTTPHeaderField: "Origin")
         request.setValue("CodexMobile-iOS/0.2", forHTTPHeaderField: "User-Agent")
+        let authPacket: String
+        if let cookie = authenticated["sessionCookie"].string {
+            request.setValue("codex_session=" + cookie, forHTTPHeaderField: "Cookie")
+            authPacket = "40" + String(decoding: try JSONEncoder().encode(["deviceToken": device]), as: UTF8.self)
+        } else if let token = authenticated["sessionToken"].string, !token.isEmpty {
+            authPacket = try WebSocketPacket.connect(device: device, session: token)
+        } else {
+            throw AppServerConnection.Failure.malformed
+        }
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 32 * 1024 * 1024
         self.socket = socket
-        let authPacket = try WebSocketPacket.connect(device: device, session: sessionToken)
         let result = try await wait(id: 0) { [weak self, socket] in
             guard let self else { return }
             socket.resume()
@@ -128,7 +142,18 @@ final class WebGatewayConnection {
                 "Codex Mobile Web could not establish a device session (HTTP \(code))."
             throw RPCError(code: code, message: message)
         }
-        return try JSONDecoder().decode(JSONValue.self, from: data)
+        guard var result = try JSONDecoder().decode(JSONValue.self, from: data).object else {
+            throw AppServerConnection.Failure.malformed
+        }
+        result.removeValue(forKey: "sessionCookie")
+        if let cookieHeader = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Set-Cookie"),
+           let sessionCookie = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": cookieHeader], for: base)
+                .first(where: { $0.name == "codex_session" }),
+           !sessionCookie.value.isEmpty,
+           sessionCookie.value.utf8.allSatisfy({ $0 > 32 && $0 < 127 && $0 != 59 && $0 != 44 }) {
+            result["sessionCookie"] = .string(sessionCookie.value)
+        }
+        return .object(result)
     }
 
     private func wait(id: Int, start: @escaping () async throws -> Void) async throws -> JSONValue {
