@@ -169,6 +169,11 @@ final class VisualReviewTests: XCTestCase {
             return XCTFail("The first close action left the drawer on screen")
         }
         waitForActionable(history, diagnostic: "iphone-connection-failure")
+        // Reopen by direct touch as well, not just by querying its AX frame.
+        history.tap()
+        waitForActionable(home, diagnostic: "iphone-connection-failure")
+        home.tap()
+        waitForActionable(history, diagnostic: "iphone-connection-failure")
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.45))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.45))
         start.press(forDuration: 0.04, thenDragTo: end)

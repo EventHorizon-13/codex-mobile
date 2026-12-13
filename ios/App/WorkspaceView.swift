@@ -130,6 +130,19 @@ struct WorkspaceView: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .accessibilityHidden(sidebarPresented)
 
+                // Only a narrow leading-edge region recognises the opening
+                // swipe. Do not wrap the chat's controls in a parent drag
+                // recogniser, which can stay attached after closing.
+                if !sidebarPresented {
+                    Color.clear
+                        .frame(width: 26)
+                        .contentShape(Rectangle())
+                        .gesture(drawerDrag(width: width))
+                        .padding(.top, 64)
+                        .accessibilityHidden(true)
+                        .transition(.identity)
+                }
+
                 // Keep the invisible drawer and scrim out of both the
                 // hit-test and accessibility trees when fully closed.
                 if coveringChat {
@@ -154,6 +167,7 @@ struct WorkspaceView: View {
                         .contentShape(Rectangle())
                         .ignoresSafeArea()
                         .onTapGesture { setSidebar(false) }
+                        .allowsHitTesting(sidebarPresented)
                         .accessibilityHidden(true)
                         .transition(.identity)
 
@@ -164,7 +178,8 @@ struct WorkspaceView: View {
                         .frame(maxHeight: .infinity)
                         .offset(x: inset - (reduceMotion ? 0 : 12 * (1 - progress)))
                         .opacity(progress)
-                        .allowsHitTesting(sidebarPresented && drawerTranslation == 0)
+                        .allowsHitTesting(sidebarPresented)
+                        .simultaneousGesture(drawerDrag(width: width))
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("chat.drawer")
                         .accessibilityAction(.escape) { setSidebar(false) }
@@ -174,7 +189,6 @@ struct WorkspaceView: View {
                         .transition(.asymmetric(insertion: .opacity, removal: .identity))
                 }
             }
-            .simultaneousGesture(drawerDrag(width: width))
         }
     }
 
