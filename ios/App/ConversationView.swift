@@ -675,6 +675,7 @@ struct ConversationView: View {
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Execution Permissions")
+        .accessibilityIdentifier("composer.permissions")
         .popover(isPresented: $showsPermissions) {
             ExecutionPermissionsView(model: model, close: { showsPermissions = false })
                 .presentationDetents([.height(390), .large])

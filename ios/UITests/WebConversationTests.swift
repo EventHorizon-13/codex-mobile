@@ -176,6 +176,13 @@ final class VisualReviewTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["composer.actions"].firstMatch.isHittable)
         capture("iphone-conversation")
 
+        // Empty landing screens can't show whether the transcript actually
+        // blurs through the drawer. Capture the drawer over readable content.
+        history.tap()
+        waitForActionable(home)
+        capture("iphone-history-over-conversation")
+        home.tap()
+
         tap(composer)
         dismissKeyboardIntroduction(in: app)
         composer.typeText("Add a test for whitespace.")
@@ -210,7 +217,10 @@ final class VisualReviewTests: XCTestCase {
         XCTAssertTrue(reply.waitForExistence(timeout: 12), "Expected the explicit model override to reach the mock gateway")
         let input = app.descendants(matching: .any)["composer.message"].firstMatch
         tap(input)
-        tap(button(app, "执行权限", "Execution Permissions"))
+        // Confirm the input is focused in the reopened composer (a single
+        // tap can otherwise still be consumed by the previous transition).
+        input.typeText("Local test draft")
+        tap(app.buttons["composer.permissions"].firstMatch)
         XCTAssertTrue(app.staticTexts["workspaceWrite"].waitForExistence(timeout: 5))
         capture("iphone-permissions")
     }

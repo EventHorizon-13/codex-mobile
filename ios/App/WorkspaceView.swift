@@ -15,6 +15,7 @@ struct WorkspaceView: View {
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
     @Environment(\.chatBackground) private var chatBackground
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
@@ -123,9 +124,13 @@ struct WorkspaceView: View {
             let traveled = (sidebarPresented ? width : 0) + drawerTranslation
             let progress = min(1, max(0, traveled / width))
             let coveringChat = sidebarPresented || progress > 0
+            let opaqueDrawer = reduceTransparency || contrast == .increased
             ZStack(alignment: .leading) {
                 conversation
                     .frame(width: geometry.size.width, height: geometry.size.height)
+                    // Interpolate blur radius, rather than fading a fully
+                    // blurred snapshot on top of sharp text.
+                    .blur(radius: opaqueDrawer ? 0 : 15 * progress, opaque: true)
                     .accessibilityHidden(coveringChat)
                     .allowsHitTesting(!coveringChat)
 
@@ -133,11 +138,8 @@ struct WorkspaceView: View {
                 // hit-test and accessibility trees when fully closed.
                 if coveringChat {
                     Rectangle()
-                        .fill(.regularMaterial)
-                        .overlay {
-                            if reduceTransparency { palette.canvas }
-                        }
-                        .opacity(progress)
+                        .fill(palette.canvas)
+                        .opacity((opaqueDrawer ? 1 : 0.46) * progress)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture { setSidebar(false) }

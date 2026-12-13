@@ -26,7 +26,7 @@ def pair(devices):
 
 
 def extract(group, source, output):
-    expected = {"iphone": ("iphone-history", "iphone-conversation", "iphone-composer", "iphone-attachments", "iphone-permissions"), "web": ("iphone-web-drawer",), "ipad": ("ipad-split",), "disconnected": ("iphone-offline",)}[group]
+    expected = {"iphone": ("iphone-history", "iphone-history-over-conversation", "iphone-conversation", "iphone-composer", "iphone-attachments", "iphone-permissions"), "web": ("iphone-web-drawer",), "ipad": ("ipad-split",), "disconnected": ("iphone-offline",)}[group]
     # Xcode versions differ in whether the exported filename preserves the attachment name.
     candidates = {file.name: file for file in source.glob("*.png")}
     manifest = source / "manifest.json"
@@ -42,7 +42,7 @@ def extract(group, source, output):
             shutil.copyfile(file, output / (failure + ".png"))
     missing = []
     for name in expected:
-        file = next((file for title, file in candidates.items() if name in title), None)
+        file = next((file for title, file in candidates.items() if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", title)), None)
         if file is None or not file.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
             missing.append(name)
             continue
