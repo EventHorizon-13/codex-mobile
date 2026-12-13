@@ -128,23 +128,34 @@ struct WorkspaceView: View {
             ZStack(alignment: .leading) {
                 conversation
                     .frame(width: geometry.size.width, height: geometry.size.height)
-                    // Interpolate blur radius, rather than fading a fully
-                    // blurred snapshot on top of sharp text.
-                    .modifier(DrawerBackdropBlur(radius: opaqueDrawer ? 0 : 15 * progress))
                     .accessibilityHidden(coveringChat)
-                    .allowsHitTesting(!coveringChat)
 
                 // Keep the invisible drawer and scrim out of both the
                 // hit-test and accessibility trees when fully closed.
                 if coveringChat {
-                    Rectangle()
-                        .fill(palette.canvas)
-                        .opacity((opaqueDrawer ? 1 : 0.46) * progress)
-                        .ignoresSafeArea()
+                    Group {
+                        if opaqueDrawer {
+                            palette.canvas
+                        } else {
+                            Rectangle()
+                                .fill(.ultraThinMaterial)
+                                .overlay(palette.canvas.opacity(0.16))
+                        }
+                    }
+                    .opacity(progress)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+
+                    // Only the separate invisible dismissal surface intercepts
+                    // taps. It never survives the closing animation.
+                    Color.clear
                         .contentShape(Rectangle())
+                        .ignoresSafeArea()
                         .onTapGesture { setSidebar(false) }
                         .accessibilityHidden(true)
-                        .transition(.opacity)
+                        .transition(.identity)
 
                     // Slide only a short distance to keep the controls
                     // inside the available width throughout the gesture.
@@ -964,28 +975,5 @@ struct WebAddressView: View {
         }
         focused = false
         open(destination)
-    }
-}
-
-// Keep visual effects separate from the conversation's layout and hit-test
-// surfaces. In particular the UIKit-backed input must be tappable again
-// when the sheet folds away.
-private struct DrawerBackdropBlur: ViewModifier {
-    let radius: CGFloat
-
-    func body(content: Content) -> some View {
-        if #available(iOS 17, *) {
-            content.visualEffect { source, _ in
-                source.blur(radius: radius, opaque: true)
-            }
-        } else {
-            content.overlay {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .opacity(radius / 15)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
     }
 }

@@ -581,6 +581,9 @@ struct ConversationView: View {
                     .accessibilityIdentifier("composer.message")
                     .padding(.horizontal, expandedComposer ? 11 : 46)
                     .padding(.bottom, expandedComposer ? ChatStyle.control : 0)
+                    // The collapsed toolbar's empty center shares this
+                    // space. Keep the field's actual hit region above it.
+                    .zIndex(1)
                 HStack(spacing: 0) {
                     composerActions
                     if expandedComposer { effortButton }

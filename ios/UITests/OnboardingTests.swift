@@ -97,6 +97,12 @@ final class OnboardingTests: XCTestCase {
         }
         pair.tap()
         let draft = web.textFields["Draft"]
+        // WebKit can report a frame before the ready-state accessibility
+        // update is fully linked to the native click target.
+        if !draft.waitForExistence(timeout: 4),
+           web.staticTexts["No stored session"].exists, pair.isEnabled, pair.isHittable {
+            pair.tap()
+        }
         guard draft.waitForExistence(timeout: 10), web.staticTexts["Authenticated model catalog"].exists else {
             return failedStage("first-catalog", app)
         }
