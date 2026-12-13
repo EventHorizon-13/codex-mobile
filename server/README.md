@@ -2,7 +2,7 @@
 
 [中文部署](README.zh-CN.md) · [Changes](CHANGELOG.md) · [Validation and limits](VALIDATION.md) · [Chat conversion](../docs/native-ios/chat-completions.md)
 
-See [Linux account mode](ACCOUNTS.md) for multiple users with strictly separate Unix identities. The instructions below describe legacy single-user mode: one trusted identity, one active WebSocket. The service binds **only** to 127.0.0.1, forwards native Codex App Server JSON-RPC and handles opt-in `mobile/` extensions after initialization. The workspace root restricts these **extensions**, not arbitrary native Codex calls or the process's OS permissions. A device is a delegated credential for the same trusted host account, **not a sandboxed tenant**. Do not share this instance with untrusted people or repositories. Use a separate unprivileged OS identity/container, home, project mount, credentials and service for each independent user. Do not expose the unencrypted listener.
+The Bridge is [owner-only](ACCOUNTS.md): one trusted identity, one active WebSocket. The service binds **only** to 127.0.0.1, forwards native Codex App Server JSON-RPC and handles opt-in `mobile/` extensions after initialization. The workspace root restricts these **extensions**, not arbitrary native Codex calls or the process's OS permissions. Only the original owner key and explicitly issued owner-device keys are valid. Each grants the same administrative capabilities, including enrollment and revocation of other devices. Old delegated keys cannot log in. Do not share this instance with untrusted people or repositories. Use a separate unprivileged OS identity/container, home, project mount, credentials and service for each independent user. Do not expose the unencrypted listener.
 
 ## Build and first run
 

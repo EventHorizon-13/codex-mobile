@@ -8,7 +8,7 @@ use std::{
 };
 use tokio::sync::mpsc;
 
-fn capabilities(app: &App, owner: bool) -> Value {
+fn capabilities(app: &App) -> Value {
     let models = app
         .adapter
         .as_ref()
@@ -19,21 +19,22 @@ fn capabilities(app: &App, owner: bool) -> Value {
         .is_some_and(|p| {
             p.is_absolute() && p.is_dir() && p.canonicalize().is_ok_and(|x| x.parent().is_some())
         });
-    let settings = owner
-        && cfg!(any(target_os = "linux", target_os = "macos"))
+    let settings = cfg!(any(target_os = "linux", target_os = "macos"))
         && enabled("CODEX_MOBILE_SETTINGS")
         && std::env::var_os("CODEX_HOME")
             .map(std::path::PathBuf::from)
             .is_some_and(|p| p.is_absolute() && p.is_dir());
     json!({
         "protocolVersion":1,
+        "accounts":false,
+        "ownerOnly":true,
         "workspace":workspace,
-        "attachments":crate::attachments::root(app.tenant_root.as_deref()).is_some(),
+        "attachments":crate::attachments::root(None).is_some(),
         "gitWrite":workspace && enabled("CODEX_MOBILE_GIT_WRITE"),
         "settings":settings,
         "providerModels":settings,
         "settingsWrite":settings && enabled("CODEX_MOBILE_SETTINGS_WRITE"),
-        "devices":owner && app.devices.is_some(),
+        "devices":app.devices.is_some(),
         "chatAdapter":app.adapter.is_some(),
         "chatModels":models,
         "idleSeconds":app.idle.as_secs()
@@ -43,23 +44,40 @@ fn capabilities(app: &App, owner: bool) -> Value {
 fn enabled(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|s| s == "1")
 }
-fn call(app: &App, owner: bool, method: &str, params: &Value) -> Result<Value, &'static str> {
+fn call(
+    app: &App,
+    current: Option<&str>,
+    method: &str,
+    params: &Value,
+) -> Result<Value, &'static str> {
     match method {
-        "mobile/capabilities" => Ok(capabilities(app, owner)),
+        "mobile/capabilities" => Ok(capabilities(app)),
         m if m.starts_with("mobile/files/") || m.starts_with("mobile/git/") => {
             crate::workspace::handle(m, params)
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        "mobile/providers/models" if owner => crate::models::list(params),
+        "mobile/providers/models" => crate::models::list(params),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        m if owner && (m.starts_with("mobile/config/") || m.starts_with("mobile/skills/")) => {
+        m if m.starts_with("mobile/config/") || m.starts_with("mobile/skills/") => {
             crate::settings::handle(m, params)
         }
-        m if m.starts_with("mobile/devices/") && owner => app
-            .devices
-            .as_ref()
-            .ok_or("devices_disabled")?
-            .handle(m, params),
+        m if m.starts_with("mobile/devices/") => {
+            if m == "mobile/devices/revoke" && current.is_some() && current == params["id"].as_str()
+            {
+                return Err("cannot_revoke_current_device");
+            }
+            let mut result = app
+                .devices
+                .as_ref()
+                .ok_or("devices_disabled")?
+                .handle(m, params)?;
+            if let (Some(id), Some(devices)) = (current, result["devices"].as_array_mut()) {
+                for device in devices {
+                    device["current"] = json!(device["id"] == id);
+                }
+            }
+            Ok(result)
+        }
         _ => Err("unsupported_or_unauthorized_mobile_method"),
     }
 }
@@ -90,9 +108,9 @@ pub(crate) fn dispatch(
             let _permit = permit;
             let method = frame["method"].as_str().unwrap_or("");
             let result = if method.starts_with("mobile/attachments/") {
-                uploads.call(app.tenant_root.as_deref(), method, &frame["params"])
+                uploads.call(None, method, &frame["params"])
             } else {
-                call(&app, identity.is_none(), method, &frame["params"])
+                call(&app, identity.as_deref(), method, &frame["params"])
             };
             let action = method
                 .split('/')

@@ -88,7 +88,7 @@ private struct AttachmentPicker: ViewModifier {
                 guard let source else { return }
                 selection = nil
                 guard !model.busy && !model.importingAttachment else { model.report(AttachmentIssue.busy); return }
-                guard model.state == .ready && !model.readOnlyAccount && model.selected?.readOnly != true else {
+                guard model.state == .ready && model.selected?.readOnly != true else {
                     model.report(AttachmentIssue.changed)
                     return
                 }

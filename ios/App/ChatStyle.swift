@@ -76,10 +76,11 @@ struct ChatControlSurface<Outline: Shape>: ViewModifier {
     var interactive = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let palette = ChatPalette(scheme: scheme)
-        if opaque {
+        if opaque || contrast == .increased {
             content.foregroundStyle(tint == nil ? Color.primary : Color.white)
                 .background(tint ?? palette.field, in: shape)
         } else if #available(iOS 26, *) {
@@ -93,8 +94,8 @@ struct ChatControlSurface<Outline: Shape>: ViewModifier {
         } else if let tint {
             content.foregroundStyle(.white).background(tint, in: shape)
         } else {
-            content.background(.regularMaterial, in: shape)
-                .overlay { shape.stroke(palette.hairline, lineWidth: 0.75).allowsHitTesting(false) }
+            content.background(.thinMaterial, in: shape)
+                .overlay { shape.stroke(palette.hairline, lineWidth: 0.5).allowsHitTesting(false) }
         }
     }
 }

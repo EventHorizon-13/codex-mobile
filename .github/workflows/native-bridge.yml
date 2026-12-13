@@ -99,32 +99,21 @@ jobs:
             codex-mobile-server.oci.tar.sha256
           if-no-files-found: error
 
-  account-isolation:
-    # One disposable Linux VM, not the architecture matrix. Never use a
-    # self-hosted machine or any project/release credentials for this check.
+  owner-only:
     needs: bridge
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: codex-mobile-server-linux-x86_64
-          path: uid-artifact
-      - name: Prepare the verified release and client-only dependency
+          path: checked
+      - name: Reject retired multi-user entry points without touching old data
+        working-directory: checked
         run: |
-          (cd uid-artifact && sha256sum -c SHA256SUMS)
-          chmod 0755 uid-artifact/codex-mobile-server
-          python3 -m venv "$RUNNER_TEMP/uid-client"
-          "$RUNNER_TEMP/uid-client/bin/python" -m pip install --disable-pip-version-check websockets==16.0
-      - name: Exercise two workers and one broker in a loopback-only namespace
-        timeout-minutes: 2
-        env:
-          CM_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: |
-          bash server/bridge/tests/account_uids.sh \
-            "$PWD/uid-artifact/codex-mobile-server" "$RUNNER_TEMP/uid-client/bin/python"
+          sha256sum -c SHA256SUMS
+          chmod 0755 codex-mobile-server
+          for mode in --accounts --tenant --provision; do
+            if timeout 3 ./codex-mobile-server "$mode" > result.txt 2>&1; then exit 1; fi
+            grep -q 'owner-only Bridge: account gateway retired' result.txt
+          done

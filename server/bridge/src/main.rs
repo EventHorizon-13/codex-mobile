@@ -1,5 +1,3 @@
-#[cfg(target_os = "linux")]
-mod accounts;
 mod attachments;
 mod auth;
 mod chat_adapter;
@@ -53,8 +51,7 @@ enum Event {
 }
 
 struct App {
-    token: Option<Token>,
-    tenant_root: Option<PathBuf>,
+    token: Token,
     adapter: Option<chat_adapter::Adapter>,
     executable: PathBuf,
     worker: Mutex<Option<mpsc::Sender<Event>>>,
@@ -67,14 +64,15 @@ struct App {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Apply NO_NEW_PRIVS before the runtime creates any threads: on Linux it
-    // is inherited by descendants of the calling thread, not its siblings.
-    #[cfg(target_os = "linux")]
+    // Never reinterpret removed account-gateway options as a token file or
+    // read the old database. Existing operator data is left in place.
     if env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == "--accounts" || arg == "--tenant" || arg == "--provision")
     {
-        accounts::os_guard()?;
+        return Err(
+            "owner-only Bridge: account gateway retired; use a private owner token file".into(),
+        );
     }
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -101,15 +99,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     running_binary
         .try_lock_shared()
         .map_err(|_| "installation in progress or file locking unavailable")?;
-    if env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "--accounts" || arg == "--tenant" || arg == "--provision")
-    {
-        #[cfg(target_os = "linux")]
-        return accounts::run().await.map_err(Into::into);
-        #[cfg(not(target_os = "linux"))]
-        return Err("isolated account gateway requires Linux".into());
-    }
     let mut args = env::args_os().skip(1);
     let token = args
         .next()
@@ -136,8 +125,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map(|p| devices::Devices::open(PathBuf::from(p)).map(Arc::new))
         .transpose()?;
     let app = Arc::new(App {
-        token: Some(Token::load(&PathBuf::from(token))?),
-        tenant_root: None,
+        token: Token::load(&PathBuf::from(token))?,
         executable,
         adapter: chat_adapter::Adapter::from_env().await?,
         worker: Mutex::new(None),
@@ -180,7 +168,7 @@ async fn upgrade(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let header = headers.get("authorization").and_then(|v| v.to_str().ok());
-    let identity = if app.token.as_ref().is_some_and(|t| t.accepts(header)) {
+    let identity = if app.token.accepts(header) {
         None
     } else if let (Some(devices), Some(bearer)) = (&app.devices, header.filter(|h| h.len() == 71)) {
         let devices = devices.clone();
@@ -232,13 +220,6 @@ async fn start_worker(app: Arc<App>) -> io::Result<mpsc::Sender<Event>> {
     let mut cmd = Command::new(&app.executable);
     let adapter = app.adapter.as_ref();
     cmd.arg("app-server");
-    if let Some(root) = &app.tenant_root {
-        cmd.current_dir(root)
-            .arg("-c")
-            .arg(r#"approval_policy="untrusted""#)
-            .arg("-c")
-            .arg(r#"sandbox_mode="workspace-write""#);
-    }
     for key in [
         "CODEX_MOBILE_DEVICE_DIR",
         "CODEX_MOBILE_WORKSPACE",

@@ -18,9 +18,9 @@ xcodebuild -project ios/CodexMobile.xcodeproj -scheme CodexMobile \
 
 ## Open existing Codex-Mobile-Web conversations
 
-Enter the HTTPS root URL of your Web deployment and its existing enrollment token in **Servers → Add Server**. Approve the new device in the existing Web interface if it appears as pending. The app uses the existing Web Socket.IO gateway and its workspace, histories, and model catalog. The composer contains the model and reasoning picker. Existing root CLI history is read-only when the gateway provides it.
+On first launch, confirm the HTTPS root URL of your Web deployment and complete its normal sign-in or device pairing. Later launches open that same Web chat and preserve its session in this app. On compatible compact Web layouts the app adds a local style for the floating conversation drawer, progressive background blur, and neutral glass controls. It does not alter the deployed site, login, history, or host model configuration. Wide Web layouts keep the site's existing sidebar; other sites keep their own styles. The native workspace uses system Liquid Glass on iOS 26; styling inside the Web workspace uses WebKit backdrop effects, not the native Liquid Glass renderer. The design follows the [Apple material guidelines](https://developer.apple.com/design/human-interface-guidelines/materials): material belongs to the control layer, not the transcript.
 
-The gateway itself remains deployed during the native client rollout. Recent and archived history, model switching, the authorized project file browser and read-only Git status and diff all use its existing APIs.
+For the optional native workspace, use **Website Options → Use Native Mode**, and add the host in **Servers**. Native mode uses the existing Web Socket.IO gateway and its workspace, histories, and model catalog. Approve the new device on the host if necessary. Existing root CLI history is read-only when the gateway provides it.
 
 ## Connect to a standalone App Server
 

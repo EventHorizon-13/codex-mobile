@@ -144,6 +144,8 @@ jobs:
           test -s "$app/PreviewResources/katex.min.js"
           test -s "$app/PreviewResources/mermaid.min.js"
           test -s "$app/PreviewResources/preview.js"
+          test -s "$app/HostedAppearance/hosted-chat.css"
+          test -s "$app/HostedAppearance/conversation.css"
           test "$(xcrun lipo -archs "$app/$executable")" = arm64
           xcrun vtool -show-build "$app/$executable"
           printf 'Executable size in bytes: %s\n' "$(stat -f '%z' "$app/$executable")"

@@ -314,6 +314,9 @@ private struct BridgeDetail: View {
                         Text(Date(timeIntervalSince1970: TimeInterval(date)), style: .date)
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    if device["ownerAccess"].boolean == false {
+                        Text("Retired credential").font(.caption).foregroundStyle(.secondary)
+                    }
                     if device["current"].boolean == true {
                         Text("This device").font(.caption)
                     } else {
@@ -331,8 +334,8 @@ private struct BridgeDetail: View {
         Section {
             TextField("Device name", text: $name)
             Button("Add Device") {
-                confirm("Grant full host access?", "This token grants Codex execution under your host identity. Share it only with a device you trust.",
-                        "Add Device", "mobile/devices/create", ["name": .string(name)])
+                confirm("Grant full host access?", "This device can manage settings and other devices as the owner. Only add your own device.",
+                        "Add Device", "mobile/devices/create", ["name": .string(name), "ownerAccess": .bool(true)])
             }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.utf8.count > 96)
         }
     }

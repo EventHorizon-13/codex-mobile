@@ -54,6 +54,13 @@ async def smoke(binary):
         credentials.write_text("sha256:" + hashlib.sha256(owner.encode()).hexdigest())
         credentials.chmod(0o600)
         (root / "devices").mkdir(mode=0o700)
+        # Never promote pre-upgrade, delegated device tokens to owner credentials.
+        old = secrets.token_hex(32)
+        old_hash = hashlib.sha256(old.encode()).hexdigest()
+        old_id = old_hash[:24]
+        old_record = root / "devices" / f"{old_id}.json"
+        old_record.write_text(json.dumps(dict(id=old_id, name="Pre-upgrade", createdAt=1, hash=old_hash)))
+        old_record.chmod(0o600)
         config = root / "chat.json"
         config.write_text(json.dumps({"models": ["fixture"], "api_key": "dummy-provider-token",
                                       "endpoint": "https://example.invalid/v1/chat/completions"}))
@@ -97,10 +104,17 @@ async def smoke(binary):
                 await ws.send(json.dumps({"method": "initialized"}))
                 return response["result"]["userAgent"]
 
+            for rejected in (old, secrets.token_hex(32)):
+                try:
+                    async with session(rejected):
+                        raise AssertionError("non-owner token accepted")
+                except InvalidStatus as exc:
+                    assert exc.response.status_code == 401
             async with session(owner) as ws:
                 assert "error" in await rpc(ws, "mobile/capabilities")
                 original = await init(ws)
                 caps = (await rpc(ws, "mobile/capabilities"))["result"]
+                assert caps["ownerOnly"] is True and caps["accounts"] is False
                 assert caps["devices"] and caps["chatModels"] == ["fixture"]
                 assert caps["workspace"] and not caps["gitWrite"]
                 assert caps["attachments"] is True
@@ -139,7 +153,9 @@ async def smoke(binary):
                     result = await rpc(ws, "mobile/skills/uninstall", name="fixture", confirmed=True,
                                        revision=skill["result"]["revision"])
                     assert "result" in result
-                device = (await rpc(ws, "mobile/devices/create", name="Test phone", confirmed=True))["result"]
+                assert "error" in await rpc(ws, "mobile/devices/create", name="Old client", confirmed=True)
+                assert (await rpc(ws, "mobile/devices/revoke", id=old_id, confirmed=True))["result"]["revoked"]
+                device = (await rpc(ws, "mobile/devices/create", name="Test phone", confirmed=True, ownerAccess=True))["result"]
                 assert (await rpc(ws, "turn/start"))["result"]["turn"]["id"] == "t"
                 assert json.loads(await ws.recv())["method"] == "turn/started"
                 assert json.loads(await ws.recv())["id"] == 800
@@ -148,8 +164,12 @@ async def smoke(binary):
             async with session(device["token"]) as ws:
                 assert await init(ws) == original
                 assert json.loads(await ws.recv())["id"] == 800
-                assert "error" in await rpc(ws, "mobile/devices/list")
-                assert "error" in await rpc(ws, "mobile/config/read", file="config.toml", scope="global")
+                assert (await rpc(ws, "mobile/capabilities"))["result"] == caps
+                devices = (await rpc(ws, "mobile/devices/list"))["result"]["devices"]
+                assert len(devices) == 1 and devices[0]["current"] and devices[0]["id"] == device["id"]
+                assert "error" in await rpc(ws, "mobile/devices/revoke", id=device["id"], confirmed=True)
+                if sys.platform.startswith("linux"):
+                    assert "result" in await rpc(ws, "mobile/config/read", file="config.toml", scope="global")
                 await ws.send(json.dumps({"id": 800, "result": {"decision": "decline"}}))
                 assert json.loads(await ws.recv())["method"] == "turn/completed"
             await asyncio.sleep(1.4)

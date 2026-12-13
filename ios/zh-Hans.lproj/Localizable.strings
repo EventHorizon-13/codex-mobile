@@ -561,3 +561,7 @@
 "Use an HTTPS domain without a path, password or token." = "请输入支持 HTTPS 的域名，不要带路径、密码或令牌。";
 "Open %@" = "打开 %@";
 "Open Web App" = "打开网页版";
+"Use your owner token for the Bridge or pair with your existing HTTPS web gateway." = "使用所有者令牌连接 Bridge，或与已有的 HTTPS 网页网关配对。";
+"This multi-user gateway is no longer supported. Connect with the owner token on your single-user Bridge." = "不再支持多用户网关。请使用所有者令牌连接单人版 Bridge。";
+"This device can manage settings and other devices as the owner. Only add your own device." = "此设备将以所有者身份管理设置和其他设备。请只添加你自己的设备。";
+"Retired credential" = "旧凭证已停用";

@@ -2,8 +2,9 @@ import CodexProtocol
 import SwiftUI
 import WebKit
 
-/// No shared cookies, injected scripts, native message handlers or separate
-/// provider configuration. WebKit loads the user's own, confirmed Web app.
+/// WebKit loads the user's confirmed site with an isolated data store. A
+/// local style is applied only to a compatible Codex shell; no message bridge
+/// or separate provider configuration is injected.
 struct WebLaunchView: View {
     @ObservedObject var model: WorkspaceModel
     @Binding var suggestion: WebSetupLink?
@@ -261,10 +262,43 @@ private struct HostedChat: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    private static func appearanceScript(for origin: URL) -> WKUserScript? {
+        let names = ["hosted-chat", "conversation"]
+        let sheets = names.compactMap { name -> String? in
+            guard let file = Bundle.main.url(forResource: name, withExtension: "css", subdirectory: "HostedAppearance") else { return nil }
+            return try? String(contentsOf: file, encoding: .utf8)
+        }
+        guard sheets.count == names.count,
+              let data = try? JSONEncoder().encode([origin.absoluteString, sheets.joined(separator: "\n")]),
+              let arguments = String(data: data, encoding: .utf8) else { return nil }
+        // Use only structural shell selectors. Do not read chat content, move
+        // elements or replace the site's click, swipe or authentication logic.
+        let source = """
+        (() => {
+          const [approved, rules] = \(arguments);
+          if (location.origin !== new URL(approved).origin ||
+              !document.querySelector('#drawer #drawer-projects') ||
+              !document.querySelector('#drawer-overlay') ||
+              !document.querySelector('#header #menu-btn') ||
+              !document.querySelector('#messages') ||
+              !document.querySelector('#msg-input-container')) return;
+          const style = document.createElement('style');
+          style.textContent = rules;
+          document.head.appendChild(style);
+          document.documentElement.dataset.codexMobileAppearance = 'v1';
+        })();
+        """
+        return WKUserScript(source: source, injectionTime: .atDocumentEnd,
+                            forMainFrameOnly: true, in: .defaultClient)
+    }
+
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = site.dataStore
         config.allowsInlineMediaPlayback = true
+        if let appearance = Self.appearanceScript(for: site.origin) {
+            config.userContentController.addUserScript(appearance)
+        }
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator

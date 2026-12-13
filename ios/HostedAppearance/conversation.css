@@ -1,0 +1,323 @@
+/* Only the confirmed first-party shell opts in. Keep scrolling, focus,
+   disclosure, permission and model state under the site's control. */
+@media (max-width: 600px) {
+  html[data-codex-mobile-appearance="v1"] {
+    --cm-page: #fcfcfd;
+    --cm-label: #18181a;
+    --cm-secondary: #68686e;
+    --cm-group: rgb(70 70 80 / .06);
+    --cm-warning: #b84500;
+    --cm-float: rgb(255 255 255 / .61);
+    --cm-outline: rgb(255 255 255 / .75);
+    --cm-lift: 0 5px 23px rgb(22 25 34 / .09), inset 0 1px 0 var(--cm-outline);
+    --cm-filter: blur(18px) saturate(1.25);
+    --cm-soft-edge: blur(9px);
+  }
+  @media (prefers-color-scheme: dark) {
+    html[data-codex-mobile-appearance="v1"] {
+      --cm-page: #141416;
+      --cm-label: #f5f5f7;
+      --cm-secondary: #b1b1b7;
+      --cm-group: rgb(165 165 172 / .13);
+      --cm-warning: #ffac65;
+      --cm-float: rgb(39 39 43 / .70);
+      --cm-outline: rgb(255 255 255 / .16);
+      --cm-lift: 0 6px 22px rgb(0 0 0 / .18), inset 0 1px 0 var(--cm-outline);
+    }
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    html[data-codex-mobile-appearance="v1"] {
+      --cm-float: var(--cm-page);
+      --cm-filter: none;
+      --cm-soft-edge: none;
+      --cm-secondary: var(--cm-label);
+      --cm-outline: var(--cm-secondary);
+      --cm-lift: none;
+    }
+  }
+
+  /* Match the transcript and its reflected scroll-edge copy. Cards with
+     approval, error or code semantics intentionally keep the host styles. */
+  html[data-codex-mobile-appearance="v1"] body { background: var(--cm-page); }
+  html[data-codex-mobile-appearance="v1"] body #messages {
+    padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right));
+    gap: 21px;
+  }
+  html[data-codex-mobile-appearance="v1"] :is(#messages, #top-mirror) .codex .bubble {
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    font-size: 1.025rem;
+    line-height: 1.53;
+    letter-spacing: 0;
+    color: var(--cm-label);
+  }
+  html[data-codex-mobile-appearance="v1"] :is(#messages, #top-mirror) .codex .bubble.md p:not(:last-child) {
+    margin-block: 0 1.38em;
+  }
+  html[data-codex-mobile-appearance="v1"] :is(#messages, #top-mirror) .codex .bubble.md strong { font-weight: 650; }
+  html[data-codex-mobile-appearance="v1"] :is(#messages, #top-mirror) .user .bubble {
+    border: 0;
+    border-radius: 21px;
+    box-shadow: none;
+    padding: 10px 15px;
+    background: var(--cm-group);
+    color: var(--cm-label);
+    line-height: 1.46;
+  }
+  html[data-codex-mobile-appearance="v1"] .assistant-turn :is(.activity-toggle, .live-duration) {
+    padding-block: 4px;
+    gap: 8px;
+    font-size: 1rem;
+    line-height: 1.4;
+    color: var(--cm-secondary);
+  }
+  html[data-codex-mobile-appearance="v1"] .assistant-turn .activity-row[data-ok="false"] .activity-toggle { color: var(--error); }
+  html[data-codex-mobile-appearance="v1"] .assistant-turn :is(.turn-action, button.reply-timing, summary.activity-toggle, button.activity-toggle) {
+    min-height: 44px;
+  }
+  html[data-codex-mobile-appearance="v1"] .turn-actions :is(.turn-action, .reply-timing) {
+    color: var(--cm-secondary);
+    background: transparent;
+    border: 0;
+    min-width: 44px;
+  }
+
+  /* Floating controls get one material per group, never glass on glass. */
+  html[data-codex-mobile-appearance="v1"] #top-chrome { padding: 4px 16px 6px; }
+  html[data-codex-mobile-appearance="v1"] #header { gap: 11px; }
+  html[data-codex-mobile-appearance="v1"] #header .header-left { flex-basis: 44px; }
+  html[data-codex-mobile-appearance="v1"] #header #menu-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+  html[data-codex-mobile-appearance="v1"] #header :is(#header-thread, #header-project) {
+    font-size: .9rem;
+    line-height: 1.3;
+    letter-spacing: -.012em;
+    font-weight: 600;
+    color: var(--cm-label);
+  }
+  html[data-codex-mobile-appearance="v1"] #header #header-location {
+    font-size: .77rem;
+    color: var(--cm-secondary);
+  }
+  html[data-codex-mobile-appearance="v1"] #header .header-right {
+    flex: none;
+    width: auto;
+    min-width: 0;
+    height: 44px;
+    gap: 7px;
+    padding: 0 3px;
+    border-radius: 999px;
+  }
+  html[data-codex-mobile-appearance="v1"] #header .header-right :is(#header-new, #header-more) {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    color: var(--cm-label);
+  }
+  html[data-codex-mobile-appearance="v1"] #header :is(#header-new, #menu-btn, #header-more) svg {
+    width: 23px;
+    height: 23px;
+    color: currentColor;
+  }
+  html[data-codex-mobile-appearance="v1"] #header :is(#menu-btn, .header-right)::before,
+  html[data-codex-mobile-appearance="v1"] #header :is(#menu-btn, .header-right)::after { content: none; }
+  html[data-codex-mobile-appearance="v1"] #header :is(#menu-btn, .header-right),
+  html[data-codex-mobile-appearance="v1"] #input-area :is(#msg-input-container, #jump-to-latest),
+  html[data-codex-mobile-appearance="v1"] body :is(#session-settings, #model-settings) .settings-window-card {
+    background: var(--cm-float);
+    border: .75px solid var(--cm-outline);
+    box-shadow: var(--cm-lift);
+    -webkit-backdrop-filter: var(--cm-filter);
+    backdrop-filter: var(--cm-filter);
+  }
+  html[data-codex-mobile-appearance="v1"] #input-area::before {
+    background: linear-gradient(transparent, var(--cm-float));
+    -webkit-backdrop-filter: var(--cm-soft-edge);
+    backdrop-filter: var(--cm-soft-edge);
+  }
+  html[data-codex-mobile-appearance="v1"] #input-area #jump-to-latest {
+    width: 44px;
+    height: 44px;
+    top: -48px;
+    padding: 0;
+    border-radius: 50%;
+    color: var(--cm-label);
+    font-size: 22px;
+  }
+  html[data-codex-mobile-appearance="v1"] #input-area #msg-input {
+    color: var(--cm-label);
+    font-size: max(16px, 1.025rem);
+  }
+
+  /* The phone host animates between these two layouts and measures them
+     when the keyboard or a message changes. Never move the text node. */
+  @media (pointer: coarse) {
+    html[data-codex-mobile-appearance="v1"] body #input-area { padding-inline: 12px; }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container:not([data-expanded]) {
+      padding: 0 1px;
+      margin-inline: 7px;
+      border-radius: 999px;
+    }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container:not([data-expanded]) #msg-input:placeholder-shown {
+      text-align: center;
+    }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container:not([data-expanded]) #composer-layout .composer-chips { display: none; }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container:not([data-expanded]) #dictate-btn:not([hidden]) { display: inline-flex; }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container:not([data-expanded]):has(#dictate-btn:not([hidden])) #composer-layout #composer-defaults { display: none; }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] {
+      border-radius: 25px;
+      padding: 4px 2px;
+      gap: 0;
+    }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] #msg-input { padding-inline: 12px; }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] .input-controls-row {
+      display: flex;
+      gap: 0;
+      flex-wrap: wrap;
+    }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] :is(.composer-chips, .composer-actions) { display: contents; }
+    html[data-codex-mobile-appearance="v1"] #input-area #msg-input-container :is(#composer-permission, #attach-btn, #dictate-btn, #composer-defaults, #context-meter, #followup-btn, #send-btn-container, #send-btn) {
+      width: 44px;
+      min-width: 44px;
+      height: 44px;
+      padding: 0;
+    }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] #composer-defaults {
+      order: 1;
+      flex: 1 1 44px;
+      max-width: none;
+      overflow: hidden;
+      justify-content: start;
+      border-radius: 12px;
+    }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] :is(#composer-permission, #dictate-btn, #context-meter, #followup-btn, #send-btn-container) { order: 2; }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] #composer-permission-icon svg { translate: 0; }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] #composer-permission:not([data-permission="full-access"]) { color: var(--cm-label); }
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] #composer-defaults:has(#model-trigger:not([hidden])) .composer-model-symbol { display: none; }
+    /* The host keeps its actual model / effort names inside this hidden
+       legacy wrapper. Do not unhide unavailable models or invent labels. */
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] #composer-defaults:has(#model-trigger:not([hidden])) .legacy-composer-labels {
+      display: flex !important;
+      align-items: baseline;
+      gap: 4px;
+      min-width: 0;
+      font-size: .92rem;
+      font-weight: 550;
+      color: var(--cm-label);
+    }
+    html[data-codex-mobile-appearance="v1"] #composer-defaults .legacy-composer-labels :is(#perm-trigger-text, .composer-sep) { display: none; }
+    html[data-codex-mobile-appearance="v1"] #composer-defaults .legacy-composer-labels :is(#model-trigger, #effort-trigger, #mode-trigger):not([hidden]) {
+      display: flex;
+      min-width: 0;
+      line-height: 1.35;
+    }
+    html[data-codex-mobile-appearance="v1"] #composer-defaults .legacy-composer-labels #effort-trigger {
+      font-weight: 400;
+      color: var(--cm-secondary);
+    }
+  }
+
+  /* Keep real provider names and retain the interaction controller's
+     computed rail width, active step, scrolling and chooser search. */
+  /* Do not retain an opacity compositing group on an already-open
+     overlay: it prevents the sheet from sampling the transcript beneath. */
+  html[data-codex-mobile-appearance="v1"] body :is(#session-settings, #model-settings):not(.motion-closing) {
+    animation-fill-mode: backwards;
+  }
+  html[data-codex-mobile-appearance="v1"] body :is(#session-settings, #model-settings) {
+    padding: max(10px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
+    background: rgb(0 0 0 / .18);
+    align-items: flex-end;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html[data-codex-mobile-appearance="v1"] body :is(#session-settings, #model-settings) .settings-window-card {
+    padding: 16px 20px 20px;
+    border-radius: 36px;
+    max-height: 100%;
+  }
+  html[data-codex-mobile-appearance="v1"] #session-settings #session-settings-close {
+    min-width: 44px;
+    min-height: 44px;
+    color: var(--cm-label);
+  }
+  html[data-codex-mobile-appearance="v1"] #session-settings #permission-list {
+    background: var(--cm-group);
+    border-radius: 24px;
+    border: none;
+    --permission-danger: var(--cm-warning);
+    --permission-safe: var(--cm-label);
+    --permission-warning: var(--cm-label);
+  }
+  html[data-codex-mobile-appearance="v1"] #permission-list .popover-item {
+    min-height: 62px;
+    padding: 12px 14px;
+    gap: 12px;
+    background: transparent;
+    height: auto;
+  }
+  html[data-codex-mobile-appearance="v1"] #permission-list .popover-item:active { background: var(--cm-group); }
+  html[data-codex-mobile-appearance="v1"] #permission-list .popover-item .popover-item-desc {
+    font-size: .86rem;
+    line-height: 1.35;
+    white-space: normal;
+    overflow: visible;
+  }
+  html[data-codex-mobile-appearance="v1"] #permission-list .popover-item:not([data-permission="full-access"]) .popover-item-desc {
+    color: var(--cm-secondary);
+  }
+  html[data-codex-mobile-appearance="v1"] #model-settings #reasoning-list {
+    --reasoning-fill: var(--tint, #00a5f4);
+    --reasoning-fill-dot: rgb(255 255 255 / .32);
+    --reasoning-knob: #fff;
+    --reasoning-track-bg: var(--cm-group);
+    --reasoning-track-border: var(--cm-outline);
+    --reasoning-track-shadow: inset 0 1px 0 var(--cm-outline);
+    width: 100%;
+    margin: 0;
+  }
+  html[data-codex-mobile-appearance="v1"] #model-settings .reasoning-step { min-height: 44px; }
+  html[data-codex-mobile-appearance="v1"] #model-settings #reasoning-list:has(.reasoning-step:nth-child(6)) {
+    overflow-x: auto;
+  }
+  html[data-codex-mobile-appearance="v1"] #model-settings .reasoning-step.selected .reasoning-step-dot {
+    width: 42px;
+    height: 42px;
+    background: var(--reasoning-knob);
+  }
+  html[data-codex-mobile-appearance="v1"] #model-settings .reasoning-summary-model { font-size: 1.19rem; }
+  html[data-codex-mobile-appearance="v1"] #model-settings .reasoning-summary-effort { font-size: 1.12rem; }
+  html[data-codex-mobile-appearance="v1"] #model-settings :is(.picker-model, #model-picker-search) {
+    min-height: 44px;
+    border-radius: 14px;
+    font-size: 1rem;
+  }
+  @media (max-width: 350px) {
+    html[data-codex-mobile-appearance="v1"] #msg-input-container[data-expanded] .input-controls-row:has(#send-btn-container:not([hidden])) #composer-defaults {
+      flex-basis: 68px;
+    }
+    html[data-codex-mobile-appearance="v1"] body :is(#session-settings, #model-settings) .settings-window-card { padding-inline: 12px; }
+  }
+  /* Leave a compact fallback for the stock host where the input never
+     switches layout; its model and permissions must stay accessible. */
+  html[data-codex-mobile-appearance="v1"] #input-area #msg-input-container:not(:has(#composer-layout)) {
+    margin: 0;
+    border-radius: 24px;
+    padding: 8px 10px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html[data-codex-mobile-appearance="v1"] :is(#header, #input-area, #session-settings, #model-settings) *,
+    html[data-codex-mobile-appearance="v1"] #reasoning-list::before {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}

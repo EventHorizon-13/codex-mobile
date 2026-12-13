@@ -76,9 +76,9 @@ struct MessageRow: View {
         case "commandExecution":
             disclosure("Command", icon: "terminal")
         case "fileChange":
-            disclosure("File Changes", icon: "doc.badge.ellipsis")
+            disclosure("File Changes", icon: "doc.text")
         case "mcpToolCall":
-            disclosure("MCP Tool", icon: "puzzlepiece.extension")
+            disclosure("MCP Tool", icon: "puzzlepiece")
         default:
             if !item.text.isEmpty || !item.details.isEmpty { disclosure(item.kind, icon: "ellipsis.circle") }
         }
@@ -97,24 +97,23 @@ struct MessageRow: View {
                 }
             }
         } label: {
-            HStack(spacing: 11) {
+            HStack(spacing: 9) {
                 Image(systemName: icon).font(.subheadline.weight(.medium))
-                    .frame(width: 24).foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(LocalizedStringKey(title)).font(.subheadline.weight(.medium))
-                    if !item.text.isEmpty {
-                        Text(item.text.prefix(180)).font(.caption.monospaced()).lineLimit(1)
-                            .truncationMode(.middle).foregroundStyle(.secondary)
-                    }
+                    .frame(width: 18).accessibilityHidden(true)
+                Text(LocalizedStringKey(title)).font(.subheadline)
+                    .lineLimit(1).layoutPriority(1)
+                if !item.text.isEmpty && item.kind == "commandExecution" {
+                    Text(item.text.prefix(110)).font(.footnote.monospaced())
+                        .lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 4)
                 if isStreaming { ProgressView().controlSize(.small) }
             }
+            .foregroundStyle(.secondary)
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .tint(.secondary)
-        .padding(.horizontal, 12).padding(.vertical, compact ? 3 : 8)
-        .background(palette.field, in: RoundedRectangle(cornerRadius: ChatStyle.bodyRadius, style: .continuous))
     }
 
     private func richText(_ message: String) -> some View {

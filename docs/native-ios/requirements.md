@@ -2,6 +2,10 @@
 
 基线为 [v1.1 开发提示词](https://github.com/EventHorizon-13/codex-mobile/blob/master/Codex-Mobile-Development-Prompt.md)。表中「源码」表示已有实现，实际构建、端到端及真机结果另行记录。
 
+## 最新修订：仅所有者登录
+
+以下记录涉及多用户、角色管理的部分已由[单人所有者模式](account-gateway.md)取代。Bridge 协议仍为 1，能力新增 `ownerOnly: true`、`accounts: false`；新设备签发必须明确同意所有者权限。原生连接拒绝旧多账户网关，原网站的登录与配对不变。Linux 本地 25 项 Rust 测试、Clippy、模拟 WebSocket 鉴权与撤销、升级回滚测试通过；未连接用户主机或改变其部署。
+
 ## 当前总装与交付门禁
 
 以下为本轮总装增量，覆盖下方早期记录中的同名条目；未列实测的项目不得据此判为通过。
@@ -9,9 +13,15 @@
 | 范围 | 当前证据与限制 |
 | --- | --- |
 | iOS 界面及品牌 | 会话、侧栏、输入框、队列/审批、主题、管理入口和 Git/文件页已合入。用户选定 B · Prism；源码包括三套矢量及分层图标，B 已接入兼容资源、着色和深色资源、启动和应用内品牌图。Linux 上完成 Swift 语法解析及项目/本地化/资源检查；Icon Composer、Clear、Apple SDK 构建和真机外观不算通过。 |
-| 会话和业务存储 | [本地数据库、队列和历史验证](business-storage.md) 记录分页导出、账户隔离、去重、恢复及模拟 RPC。可手动分批同步授权的常规与归档 CLI 历史，使用有界本地索引，并非服务端全文检索；队列支持文字、图片和技能，仅前台当前会话自动推进。[账户客户端](account-gateway.md) 已连接同源 HTTPS 登录和设备、改密、管理员授权接口。当前 21 项 Swift 本地测试通过，未实测 iOS Keychain、后台恢复、真实 TLS 或真实 Web 配对。 |
-| Bridge 和第三方模型 | 已合入 Chat Completions 转换、设备管理、受限工作区 Git/文件、受信任供应商目录、配置备份/恢复、技能和 MCP 管理。[Linux 账户模式](../../server/ACCOUNTS.md) 为独立网关及每用户 Unix 身份，单 UID 环境拒绝启用。Linux 29 项测试、发布编译及单用户模拟联调通过。[Bridge CI #2](https://github.com/EventHorizon-13/codex-mobile/actions/runs/48972146212) 在账户增量之前的 afd9ae9 通过了 Linux 和 macOS 的 ARM64/x86-64 构建及双架构 OCI 打包；未验实际供应商、双用户正向隔离或 24 小时并发。 |
+| 会话和业务存储 | [本地数据库、队列和历史验证](business-storage.md) 记录分页导出、账户隔离、去重、恢复及模拟 RPC。可手动分批同步授权的常规与归档 CLI 历史，使用有界本地索引，并非服务端全文检索；队列支持文字、图片和技能，仅前台当前会话自动推进。原账户入口已由[单人所有者连接](account-gateway.md)取代。当前 21 项 Swift 本地测试通过，未实测 iOS Keychain、后台恢复、真实 TLS 或真实 Web 配对。 |
+| Bridge 和第三方模型 | 已合入 Chat Completions 转换、设备管理、受限工作区 Git/文件、受信任供应商目录、配置备份/恢复、技能和 MCP 管理。多用户网关已退役，见[所有者迁移说明](../../server/ACCOUNTS.md)。Linux 29 项测试、发布编译及单用户模拟联调通过。[Bridge CI #2](https://github.com/EventHorizon-13/codex-mobile/actions/runs/48972146212) 在账户增量之前的 afd9ae9 通过了 Linux 和 macOS 的 ARM64/x86-64 构建及双架构 OCI 打包；未验实际供应商、双用户正向隔离或 24 小时并发。 |
 | 交付 | [Xcode CI #25](https://github.com/EventHorizon-13/codex-mobile/actions/runs/48972146190) 的 CI 快照 afd9ae9 已编译并生成未签名 IPA，该次跳过模拟器，也未包含后续账户增量。未发布正式版；仍需复验增量、模拟器、真机、覆盖率、资源和平台兼容性。 |
+
+## Build 15 外观修订
+
+- Web 优先入口仍连接现有主机；样式只在本 App 的已确认同源、结构兼容的 Web 主文档生效。聊天内容、设备配对、主机模型和执行审批逻辑不变。iPhone 紧凑布局显示浮出侧栏；宽布局保留原本侧栏。
+- 聊天内容保持可读，玻璃用于操作与导航层；侧栏拖动时才逐渐模糊背景，焦点与滚动位置不随侧栏位移。提高对比度或降低透明度时回退为清晰表面。原生用 iOS 26 系统玻璃，Web 是 WebKit 样式而不是苹果原生材质。
+- 本地浏览器以公开页面外壳和合成内容验证了点开/点外关闭、拖动开合、模糊插值、44 点图标触控区、减少动效、提高对比度、宽布局以及跨源不应用样式。该验证不等同 iOS 真机材质、真实账户或远端部署验收。［[Apple 材质设计指南](https://developer.apple.com/design/human-interface-guidelines/materials)］
 
 ## 早期分支基线（历史记录）
 

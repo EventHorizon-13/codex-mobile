@@ -1,0 +1,158 @@
+@property --drawer-reveal {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* This stylesheet is opt-in only in the app's main same-origin web view.
+   Leave the reading canvas and server-supplied accent preference intact. */
+html[data-codex-mobile-appearance="v1"] {
+  --cm-glass: rgb(255 255 255 / .36);
+  --cm-fallback: #f8f8f9;
+  --cm-rim: rgb(255 255 255 / .7);
+  --cm-light-edge: rgb(15 23 42 / .053);
+  --cm-veil: 255 255 255;
+  --cm-veil-alpha: .09;
+  --cm-foreground: #202125;
+  --cm-shadow: 0 12px 32px rgb(27 33 47 / .08), 0 2px 6px rgb(27 33 47 / .045);
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-codex-mobile-appearance="v1"] {
+    --cm-glass: rgb(35 37 43 / .57);
+    --cm-fallback: #24262c;
+    --cm-rim: rgb(255 255 255 / .23);
+    --cm-light-edge: rgb(255 255 255 / .09);
+    --cm-veil: 35 38 45;
+    --cm-veil-alpha: .15;
+    --cm-foreground: #f7f7fa;
+    --cm-shadow: 0 12px 34px rgb(0 0 0 / .22);
+  }
+}
+
+html[data-codex-mobile-appearance="v1"] :is(#menu-btn, #header-new, #header-more) {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  border-radius: 999px;
+  color: var(--cm-foreground);
+}
+
+html[data-codex-mobile-appearance="v1"] :is(#menu-btn, #header-new, #drawer-close, #drawer-dock button) svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.8;
+  flex-shrink: 0;
+}
+
+@media (max-width: 899px) {
+  html[data-codex-mobile-appearance="v1"] body #drawer,
+  html[data-codex-mobile-appearance="v1"] body #drawer-overlay {
+    --duration: 320ms;
+    --drawer-curve: cubic-bezier(.24,.66,.33,1);
+    --cm-lag: var(--duration);
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  html[data-codex-mobile-appearance="v1"] body #drawer-overlay,
+  html[data-codex-mobile-appearance="v1"] body #drawer-overlay.open {
+    --drawer-reveal: 0;
+    display: block;
+    inset: 0;
+    opacity: 1;
+    animation: none;
+    background: rgb(var(--cm-veil) / calc(var(--cm-veil-alpha) * var(--drawer-reveal)));
+    -webkit-backdrop-filter: blur(calc(21px * var(--drawer-reveal)));
+    backdrop-filter: blur(calc(21px * var(--drawer-reveal)));
+    transition: --drawer-reveal var(--duration) var(--drawer-curve), visibility 0s linear var(--cm-lag);
+  }
+
+  html[data-codex-mobile-appearance="v1"] body #drawer {
+    top: calc(max(10px, env(safe-area-inset-top, 0px)) + 4px);
+    left: max(10px, env(safe-area-inset-left, 0px));
+    bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 4px);
+    right: auto;
+    width: min(380px, calc(100% - 28px));
+    height: auto;
+    max-height: none;
+    border: 1px solid var(--cm-rim);
+    border-radius: 30px;
+    background: var(--cm-fallback);
+    box-shadow: var(--cm-shadow), 0 0 0 1px var(--cm-light-edge);
+    overflow: hidden;
+    transform: translate3d(-106%,0,0);
+    transition: transform var(--duration) var(--drawer-curve), visibility 0s linear var(--cm-lag);
+  }
+
+  html[data-codex-mobile-appearance="v1"] body :is(#drawer.open, #drawer-overlay.open) {
+    --cm-lag: 0s;
+    visibility: visible;
+    pointer-events: auto;
+  }
+  html[data-codex-mobile-appearance="v1"] body #drawer.open { transform: translate3d(0,0,0); }
+  html[data-codex-mobile-appearance="v1"] body #drawer-overlay.open { --drawer-reveal: 1; }
+  html[data-codex-mobile-appearance="v1"] body :is(#drawer, #drawer-overlay).drawer-swipe-dragging {
+    transition: none;
+  }
+
+  html[data-codex-mobile-appearance="v1"] #drawer #drawer-close {
+    top: 11px;
+    right: 11px;
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    color: var(--cm-foreground);
+  }
+  html[data-codex-mobile-appearance="v1"] #drawer #drawer-header { padding-top: 12px; }
+  html[data-codex-mobile-appearance="v1"] #drawer #drawer-pane {
+    -webkit-mask-image: none;
+    mask-image: none;
+    padding-bottom: 82px;
+    scroll-padding-bottom: 82px;
+  }
+  html[data-codex-mobile-appearance="v1"] #drawer #drawer-dock {
+    padding: 10px 16px 16px;
+    background: transparent;
+  }
+  html[data-codex-mobile-appearance="v1"] :is(#drawer, #drawer-dock)::after,
+  html[data-codex-mobile-appearance="v1"] #drawer-dock::before { content: none; }
+
+  html[data-codex-mobile-appearance="v1"] #drawer :is(.thread-unread-dot, .session-item.active .thread-unread-dot) {
+    background: currentColor;
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    /* The overlay blurs only the chat, without blurring sharp sidebar labels.
+       The button capsules are independent surfaces above the drawer scroll. */
+    html[data-codex-mobile-appearance="v1"] body #drawer { background: var(--cm-glass); }
+    html[data-codex-mobile-appearance="v1"] :is(#menu-btn, #header-new, #header-more, #msg-input-container),
+    html[data-codex-mobile-appearance="v1"] #drawer :is(#drawer-close, .dock-tools) {
+      background: var(--cm-glass);
+      border: 1px solid var(--cm-rim);
+      box-shadow: 0 0 0 1px var(--cm-light-edge), 0 3px 12px rgb(27 33 47 / .09);
+      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(16px);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    html[data-codex-mobile-appearance="v1"] body #drawer,
+    html[data-codex-mobile-appearance="v1"] :is(#menu-btn, #header-new, #header-more, #msg-input-container),
+    html[data-codex-mobile-appearance="v1"] #drawer :is(#drawer-close, .dock-tools) {
+      background: var(--cm-fallback);
+      border-color: var(--cm-light-edge);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    html[data-codex-mobile-appearance="v1"] body #drawer-overlay,
+    html[data-codex-mobile-appearance="v1"] body #drawer-overlay.open {
+      --cm-veil-alpha: .32;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html[data-codex-mobile-appearance="v1"] body :is(#drawer, #drawer-overlay) { transition: none; }
+  }
+}

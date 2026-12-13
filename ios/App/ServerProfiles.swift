@@ -8,6 +8,8 @@ struct ServerProfile: Codable, Identifiable, Equatable, Sendable {
     var address: String
     var accountId: String?
     var accountDeviceId: String?
+    // Legacy username/password records must never become bearer profiles.
+    var isRetiredAccount: Bool { accountId != nil || accountDeviceId != nil }
     var isWebGateway: Bool {
         guard let url = URL(string: address) else { return false }
         return url.scheme == "https" || allowsSimulatorGateway(url)
@@ -45,7 +47,9 @@ enum VisualFixture {
 enum ServerProfiles {
     private static let service = "com.eventhorizon13.codex-mobile.connection"
 
-    static func load() -> [ServerProfile] {
+    static func load() -> [ServerProfile] { stored().filter { !$0.isRetiredAccount } }
+
+    private static func stored() -> [ServerProfile] {
         guard !VisualFixture.enabled else { return [] }
         guard let data = UserDefaults.standard.data(forKey: service) else { return [] }
         return (try? JSONDecoder().decode([ServerProfile].self, from: data)) ?? []
@@ -53,7 +57,12 @@ enum ServerProfiles {
 
     static func save(_ profiles: [ServerProfile]) {
         guard !VisualFixture.enabled else { return }
-        if let data = try? JSONEncoder().encode(profiles) {
+        // Preserve old namespaces for an explicit offline migration. Do not
+        // delete their Keychain material, outboxes or project history here.
+        let retired = stored().filter(\.isRetiredAccount)
+        let retiredIDs = Set(retired.map(\.id))
+        let visible = profiles.filter { !$0.isRetiredAccount && !retiredIDs.contains($0.id) }
+        if let data = try? JSONEncoder().encode(visible + retired) {
             UserDefaults.standard.set(data, forKey: service)
         }
     }

@@ -1,5 +1,5 @@
-//! Revocable credentials for the same trusted OS identity. The enrollment
-//! endpoint is restricted to the original owner, not delegated devices.
+//! Only explicitly enrolled owner devices can log in. Legacy records can be
+//! listed and revoked, but never gain new rights on upgrade.
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -80,6 +80,9 @@ impl Devices {
         let hash = digest(token);
         let id = &hash[..24];
         let record = self.read(id).ok()?;
+        if record["scope"] != "owner-v1" {
+            return None;
+        }
         let expected = record["hash"].as_str()?;
         bool::from(expected.as_bytes().ct_eq(hash.as_bytes())).then(|| id.to_owned())
     }
@@ -95,7 +98,7 @@ impl Devices {
                 .and_then(|s| s.strip_suffix(".json"))
                 .ok_or("unexpected_device_record")?;
             let record = self.read(id)?;
-            output.push(json!({"id":id,"name":record["name"],"createdAt":record["createdAt"],"current":false}));
+            output.push(json!({"id":id,"name":record["name"],"createdAt":record["createdAt"],"current":false, "ownerAccess":record["scope"]=="owner-v1"}));
         }
         output.sort_by_key(|v| v["createdAt"].as_u64());
         Ok(output)
@@ -103,7 +106,9 @@ impl Devices {
     pub(crate) fn handle(&self, method: &str, params: &Value) -> Result<Value> {
         match method {
             "mobile/devices/list" => Ok(json!({"devices":self.list()?})),
-            "mobile/devices/create" if params["confirmed"] == true => {
+            "mobile/devices/create"
+                if params["confirmed"] == true && params["ownerAccess"] == true =>
+            {
                 let label = name(params)?;
                 if self.list()?.len() >= MAX_DEVICES {
                     return Err("device_limit_reached");
@@ -118,7 +123,7 @@ impl Devices {
                     .map_err(|_| "clock_error")?
                     .as_secs();
                 let data =
-                    json!({"id":id,"name":label,"createdAt":created,"hash":hash}).to_string();
+                    json!({"id":id,"name":label,"createdAt":created,"hash":hash,"scope":"owner-v1"}).to_string();
                 let path = self.dir.join(format!("{id}.json"));
                 let mut file = OpenOptions::new()
                     .write(true)
@@ -161,7 +166,7 @@ mod tests {
         let created = devices
             .handle(
                 "mobile/devices/create",
-                &json!({"name":"iPhone","confirmed":true}),
+                &json!({"name":"iPhone","confirmed":true,"ownerAccess":true}),
             )
             .unwrap();
         let bearer = format!("Bearer {}", created["token"].as_str().unwrap());

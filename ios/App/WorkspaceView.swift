@@ -45,7 +45,7 @@ struct WorkspaceView: View {
     private var archived: Bool { filter == .archive }
     private var rootHistory: Bool { filter == .cli && !model.usesWebGateway }
     private var projectOnly: Bool {
-        filter == .project && !model.usesWebGateway && model.signedInAccount == nil && !model.workspacePath.isEmpty
+        filter == .project && !model.usesWebGateway && !model.workspacePath.isEmpty
     }
 
     var body: some View {
@@ -113,33 +113,48 @@ struct WorkspaceView: View {
 
     private var phoneWorkspace: some View {
         GeometryReader { geometry in
-            let width = min(420, geometry.size.width * 0.93)
+            let width = max(1, min(420, geometry.size.width - 34))
             let offset = min(width, max(0, (sidebarPresented ? width : 0) + drawerTranslation))
             let progress = offset / max(1, width)
+            let active = sidebarPresented || offset > 0
+            let outline = RoundedRectangle(cornerRadius: 30, style: .continuous)
             ZStack(alignment: .leading) {
-                palette.sidebar.ignoresSafeArea()
-                if sidebarPresented || offset > 0 {
-                    sidebar
-                        .frame(width: width)
-                        .offset(x: offset - width)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("chat.drawer")
-                        .transition(reduceMotion ? .opacity : .move(edge: .leading))
-                }
                 conversation
                     .frame(width: geometry.size.width, height: geometry.size.height)
+                    .blur(radius: reduceTransparency ? 0 : 18 * progress, opaque: true)
                     .accessibilityHidden(sidebarPresented)
-                    .allowsHitTesting(!sidebarPresented)
-                    .overlay {
-                        if sidebarPresented || offset > 0 {
-                            Color.black.opacity(0.22 * progress)
-                                .ignoresSafeArea()
-                                .onTapGesture { setSidebar(false) }
-                                .accessibilityHidden(true)
+                    .allowsHitTesting(!active)
+                if active {
+                    palette.canvas.opacity((reduceTransparency ? 0.40 : 0.07) * progress)
+                        .contentShape(Rectangle())
+                        .ignoresSafeArea()
+                        .onTapGesture { setSidebar(false) }
+                        .accessibilityHidden(true)
+                    sidebar
+                        .frame(width: width)
+                        .frame(maxHeight: .infinity)
+                        .background {
+                            if reduceTransparency {
+                                palette.canvas
+                            } else if #available(iOS 26, *) {
+                                Color.clear.glassEffect(.regular, in: outline)
+                            } else {
+                                outline.fill(.ultraThinMaterial)
+                            }
                         }
-                    }
-                    .shadow(color: .black.opacity(0.12 * progress), radius: 14, x: -3)
-                    .offset(x: offset)
+                        .clipShape(outline)
+                        .overlay {
+                            outline.strokeBorder(.white.opacity(scheme == .dark ? 0.18 : 0.70), lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                        .shadow(color: .black.opacity(scheme == .dark ? 0.24 : 0.12),
+                                radius: 20, x: 0, y: 8)
+                        .padding(.vertical, 6)
+                        .offset(x: (reduceMotion ? 0 : offset - width - 16 * (1 - progress)) + 10)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("chat.drawer")
+                        .transition(reduceMotion ? .identity : .offset(x: -width - 16).combined(with: .opacity))
+                }
             }
             .simultaneousGesture(drawerDrag(width: width))
         }
@@ -165,7 +180,7 @@ struct WorkspaceView: View {
                          openModels: { destination = .models }, openProjects: { destination = .projects },
                          openSkills: { destination = .extensions },
                          returnToWeb: { useNativeWorkspace = false }, readAloud: toggleReadAloud)
-            .safeAreaInset(edge: .top, spacing: 0) { conversationHeader }
+            .chatBar(edge: .top) { conversationHeader }
             .environment(\.colorScheme, ChatTheme.contrastingScheme(for: chatBackground) ?? scheme)
             .toolbar(.hidden, for: .navigationBar)
     }
@@ -177,11 +192,19 @@ struct WorkspaceView: View {
                     if horizontal == .regular { columns = columns == .detailOnly ? .all : .detailOnly }
                     else { setSidebar(true) }
                 } label: {
-                    Image(systemName: horizontal == .regular ? "sidebar.left" : "line.3.horizontal")
-                        .font(.system(size: 19, weight: .medium))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .modifier(ChatControlSurface(shape: Circle()))
+                    Group {
+                        if horizontal == .regular {
+                            Image(systemName: "sidebar.left").font(.system(size: 19, weight: .medium))
+                        } else {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Capsule().frame(width: 18, height: 2)
+                                Capsule().frame(width: 11, height: 2)
+                            }
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+                    .modifier(ChatControlSurface(shape: Circle()))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Conversations")
@@ -189,12 +212,21 @@ struct WorkspaceView: View {
                 .accessibilityIdentifier("chat.history")
                 titleMenu
                 HStack(spacing: 4) {
-                    Button(action: startConversation) {
-                        Image(systemName: "square.and.pencil")
-                            .font(.system(size: 19, weight: .medium))
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
+                        Button { toggleReadAloud(response.text) } label: {
+                            Image(systemName: speaking ? "stop.fill" : "waveform")
+                                .font(.system(size: 19, weight: .medium))
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(speaking ? Text("Stop Reading") : Text("Read Latest Response Aloud"))
+                    } else {
+                        Button(action: startConversation) {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 19, weight: .medium))
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("New Conversation")
                     }
-                    .accessibilityLabel("New Conversation")
                     conversationOptions
                 }
                 .buttonStyle(.plain)
@@ -250,24 +282,21 @@ struct WorkspaceView: View {
 
     private var conversationOptions: some View {
         Menu {
-            if let response = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
-                Button { toggleReadAloud(response.text) } label: {
-                    if speaking { Label("Stop Reading", systemImage: "stop.fill") }
-                    else { Label("Read Latest Response Aloud", systemImage: "waveform") }
-                }
+            Button(action: startConversation) {
+                Label("New Conversation", systemImage: "square.and.pencil")
             }
             if let thread = model.selected {
                 Section {
                     Button { model.togglePin(thread) } label: {
                         Label(model.pinned.contains(thread.id) ? "Unpin" : "Pin", systemImage: "pin")
                     }
-                    if !model.readOnlyAccount && !thread.readOnly {
+                    if !thread.readOnly {
                         Button { name = thread.title; renaming = thread } label: { Label("Rename", systemImage: "pencil") }
                     }
                     Button { UIPasteboard.general.string = thread.id } label: {
                         Label("Copy Conversation ID", systemImage: "square.on.square")
                     }
-                    if !model.readOnlyAccount && !thread.readOnly {
+                    if !thread.readOnly {
                         let restore = archived && model.threads.contains(where: { $0.id == thread.id })
                         Button(role: .destructive) {
                             Task { await model.changeThread(thread, method: restore ? "thread/unarchive" : "thread/archive") }
@@ -330,14 +359,14 @@ struct WorkspaceView: View {
                         Button {
                             if horizontal == .regular { columns = .detailOnly }
                             else { setSidebar(false) }
-                        } label: { navigationRow("Conversation", icon: "house") }
+                        } label: { navigationRow("Conversation", icon: "bubble.left") }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Close History")
                         route("Projects", "folder", .projects)
-                        route("Models", "cpu", .models)
-                        if canOpenWorkspace { route("Files & Changes", "doc.on.doc", .workspace) }
-                        if model.signedInAccount == nil { route("MCP & Skills", "puzzlepiece.extension", .extensions) }
-                        route("Servers", "server.rack", .servers)
+                        route("Models", "square.stack", .models)
+                        if canOpenWorkspace { route("Files & Changes", "doc.text", .workspace) }
+                        route("MCP & Skills", "puzzlepiece", .extensions)
+                        route("Servers", "externaldrive", .servers)
                             .padding(.bottom, 17)
                     }
                     if !search.isEmpty {
@@ -364,7 +393,9 @@ struct WorkspaceView: View {
                 if !searching { sidebarFooter }
             }
         }
-        .background(palette.sidebar.ignoresSafeArea())
+        .background {
+            if horizontal == .regular { palette.sidebar.ignoresSafeArea() }
+        }
         .onChange(of: showingMessages) { visible in
             if !visible { model.stopHistorySync() }
         }
@@ -582,7 +613,7 @@ struct WorkspaceView: View {
                     Button("Hidden on This Device") { filter = .hidden }
                     if !model.usesWebGateway {
                         Button("CLI History") { filter = .cli }
-                        if model.signedInAccount == nil, !model.workspacePath.isEmpty {
+                        if !model.workspacePath.isEmpty {
                             Button("Current Project") { filter = .project }
                         }
                     }
@@ -593,7 +624,7 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Conversation List")
             }
             .padding(.leading, 10)
-            if filter != .hidden, let directory = model.signedInAccount?.workspace ?? (projectOnly ? model.workspacePath : nil) {
+            if filter != .hidden, let directory = projectOnly ? model.workspacePath : nil {
                 Label(directory, systemImage: "folder")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, 10).padding(.bottom, 4)
@@ -705,7 +736,7 @@ struct WorkspaceView: View {
             } else {
                 Button { model.hideThread(thread) } label: { Label("Hide on This Device", systemImage: "eye.slash") }
             }
-            if !model.readOnlyAccount && !thread.readOnly && filter != .hidden {
+            if !thread.readOnly && filter != .hidden {
                 Button {
                     setSidebar(false)
                     name = thread.title
