@@ -38,8 +38,24 @@ struct ConversationView: View {
 
     var body: some View {
         Group {
-            if model.state == .offline && model.selected == nil {
-                connectionWelcome
+            if model.selected == nil && model.state != .ready {
+                if model.state == .offline {
+                    connectionWelcome
+                } else {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        if let notice = model.notification {
+                            Text(notice).foregroundStyle(.secondary)
+                        } else {
+                            Text("Connecting…").foregroundStyle(.secondary)
+                        }
+                        Button(action: returnToWeb) {
+                            Label("Back to Web", systemImage: "safari").frame(minHeight: 44)
+                        }
+                    }
+                    .padding(24)
+                    .multilineTextAlignment(.center)
+                }
             } else {
                 Group {
                     if model.items.isEmpty, model.selected == nil, !model.loadingThread, model.state == .ready {
@@ -163,8 +179,9 @@ struct ConversationView: View {
                         }
                     }
                     .accessibilityLabel("Manage Servers")
-                    .buttonStyle(ActionPill())
-                    .frame(maxWidth: 370)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .tint(.accentColor)
                     Button(action: returnToWeb) {
                         Label("Back to Web", systemImage: "safari")
                             .frame(minHeight: 44)

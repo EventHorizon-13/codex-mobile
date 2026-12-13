@@ -565,3 +565,5 @@
 "This multi-user gateway is no longer supported. Connect with the owner token on your single-user Bridge." = "不再支持多用户网关。请使用所有者令牌连接单人版 Bridge。";
 "This device can manage settings and other devices as the owner. Only add your own device." = "此设备将以所有者身份管理设置和其他设备。请只添加你自己的设备。";
 "Retired credential" = "旧凭证已停用";
+
+"Connecting…" = "正在连接…";

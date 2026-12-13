@@ -126,6 +126,22 @@ final class WebConversationTests: XCTestCase {
 // Focused checks on disposable simulators. No real host, model or user message.
 final class VisualReviewTests: XCTestCase {
     @MainActor
+    func testDisconnectedNativeScreenDoesNotRenderChatGlass() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments += ["-theme", "light", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                "-useNativeWorkspace", "YES", "-lastCodexServer", ""]
+        app.launch()
+        let action = app.buttons["Manage Servers"]
+        waitForActionable(action)
+        XCTAssertFalse(app.buttons["chat.history"].exists, "A disconnected screen must not overlay a glass chat toolbar on its setup CTA")
+        XCTAssertGreaterThan(action.frame.minY, app.frame.minY + 180)
+        XCTAssertLessThan(action.frame.maxY, app.frame.maxY - 44)
+        capture("iphone-offline")
+    }
+
+    @MainActor
     func testPhoneConversationAndComposer() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -134,7 +150,23 @@ final class VisualReviewTests: XCTestCase {
         tap(history)
         let row = app.buttons["thread.test-web-thread"]
         waitForActionable(row)
+        let home = app.buttons["history.close"]
+        waitForActionable(home)
+        let new = app.buttons["history.new"].firstMatch
+        waitForActionable(new)
+        for item in [home, row, new, app.buttons["history.search"], app.buttons["settings.open"]] {
+            XCTAssertTrue(item.isHittable, item.identifier)
+            XCTAssertGreaterThanOrEqual(item.frame.minX, app.frame.minX + 6, "The drawer clips \(item.identifier) on the left")
+            XCTAssertLessThanOrEqual(item.frame.maxX, app.frame.maxX - 6, "The drawer clips \(item.identifier) on the right")
+        }
         capture("iphone-history")
+        home.tap()
+        waitForActionable(history)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.45))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.45))
+        start.press(forDuration: 0.04, thenDragTo: end)
+        waitForActionable(row)
+        XCTAssertGreaterThanOrEqual(row.frame.minX, app.frame.minX + 6)
         row.tap()
         let composer = verifyConversation(app)
         XCTAssertLessThan(app.frame.width, app.frame.height)
@@ -155,6 +187,24 @@ final class VisualReviewTests: XCTestCase {
         XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 2, "Keyboard obscures Send")
         XCTAssertLessThanOrEqual(composer.frame.maxY, keyboard.frame.minY + 2, "Keyboard obscures the draft")
         capture("iphone-composer")
+        XCTAssertTrue(button(app, "语音输入", "Dictate Message").isHittable)
+        let add = app.descendants(matching: .any)["composer.actions"].firstMatch
+        tap(add)
+        XCTAssertTrue(app.buttons["composer.photos"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["composer.files"].isHittable)
+        capture("iphone-attachments")
+        // Tap the conversation toolbar, outside the menu, to dismiss without
+        // opening system Photos or sending any real file.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.23)).tap()
+        if !send.isHittable { composer.tap() }
+        waitForActionable(send)
+        send.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Selected model: go:model-a")).firstMatch.waitForExistence(timeout: 12))
+        let input = app.descendants(matching: .any)["composer.message"].firstMatch
+        tap(input)
+        tap(button(app, "执行权限", "Execution Permissions"))
+        XCTAssertTrue(app.staticTexts["workspaceWrite"].waitForExistence(timeout: 5))
+        capture("iphone-permissions")
     }
 
     @MainActor
@@ -176,7 +226,7 @@ final class VisualReviewTests: XCTestCase {
     @MainActor
     private func openFixture() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-theme", "dark", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+        app.launchArguments += ["-theme", "light", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
                                 "--codex-ui-test-gateway", "--codex-visual-review"]
         app.launchEnvironment["CODEX_UI_TEST_GATEWAY"] = "1"
         app.launchEnvironment["CODEX_VISUAL_REVIEW"] = "1"

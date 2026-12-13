@@ -9,6 +9,8 @@ struct WebLaunchView: View {
     @ObservedObject var model: WorkspaceModel
     @Binding var suggestion: WebSetupLink?
     @AppStorage("useNativeWorkspace") private var native = false
+    @AppStorage("lastCodexServer") private var lastNativeServer = ""
+    @State private var askedForNativeInThisLaunch = false
     @StateObject private var web = WebLaunchSession()
     @State private var menu = false
     @State private var address = false
@@ -22,19 +24,19 @@ struct WebLaunchView: View {
         Group {
             if web.clearing {
                 ProgressView("Clearing website data…")
-            } else if native || VisualFixture.enabled {
-                WorkspaceView(model: model)
+            } else if showingNative {
+                WorkspaceView(model: model, returnToWeb: selectWeb)
             } else if let site = web.site {
                 website(site)
             } else {
-                WebAddressView(current: nil, open: open, native: { native = true })
+                WebAddressView(current: nil, open: open, native: selectNative)
             }
         }
         .sheet(isPresented: $address, onDismiss: confirmChange) {
             NavigationStack {
                 WebAddressView(current: web.site?.origin, open: open, native: {
                     address = false
-                    native = true
+                    selectNative()
                 })
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { address = false } }
@@ -45,7 +47,7 @@ struct WebLaunchView: View {
             NavigationStack {
                 WebAddressView(current: link.origin, open: open, native: {
                     suggestion = nil
-                    native = true
+                    selectNative()
                 })
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { suggestion = nil } }
@@ -59,13 +61,33 @@ struct WebLaunchView: View {
             get: { replacement != nil }, set: { if !$0 { replacement = nil } }
         ), presenting: replacement) { next in
             Button("Switch and Clear", role: .destructive) {
-                native = false
+                selectWeb()
                 web.clear(then: next)
             }
             Button("Cancel", role: .cancel) {}
         } message: { next in
             Text("On iOS 16 this removes this app’s local sign-in and drafts for the previous website before opening \(next.absoluteString).")
         }
+    }
+
+    private var showingNative: Bool {
+        if VisualFixture.enabled || askedForNativeInThisLaunch { return true }
+        guard native else { return false }
+        // Build 15 persisted a preference even when native onboarding was
+        // abandoned. A saved web session takes priority over that dead end.
+        return web.site == nil || model.server != nil || model.servers.contains {
+            !$0.isRetiredAccount && $0.id.uuidString == lastNativeServer
+        }
+    }
+
+    private func selectNative() {
+        askedForNativeInThisLaunch = true
+        native = true
+    }
+
+    private func selectWeb() {
+        askedForNativeInThisLaunch = false
+        native = false
     }
 
     private func confirmChange() {
@@ -81,7 +103,7 @@ struct WebLaunchView: View {
             afterDismiss = origin
             return
         }
-        native = false
+        selectWeb()
         web.open(origin)
     }
 
@@ -111,7 +133,7 @@ struct WebLaunchView: View {
         .confirmationDialog(site.origin.absoluteString, isPresented: $menu, titleVisibility: .visible) {
             Button("Reload Website") { web.open(site.origin) }
             Button("Change Website") { address = true }
-            Button("Use Native Mode") { native = true }
+            Button("Use Native Mode", action: selectNative)
             Button("Forget Website", role: .destructive) { forget = true }
             Button("Cancel", role: .cancel) {}
         }

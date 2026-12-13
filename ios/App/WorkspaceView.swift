@@ -11,13 +11,13 @@ struct WorkspaceView: View {
     private enum HistoryFilter: String { case recent, archive, cli, project, hidden }
 
     @ObservedObject var model: WorkspaceModel
+    let returnToWeb: () -> Void
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Environment(\.chatBackground) private var chatBackground
     private var palette: ChatPalette { ChatPalette(scheme: scheme) }
-    @AppStorage("useNativeWorkspace") private var useNativeWorkspace = false
     @AppStorage("lastCodexServer") private var lastServer = ""
     @State private var destination: Destination?
     @State private var sidebarPresented = false
@@ -50,7 +50,9 @@ struct WorkspaceView: View {
 
     var body: some View {
         Group {
-            if horizontal == .regular {
+            if !hasChatChrome {
+                conversation
+            } else if horizontal == .regular {
                 NavigationSplitView(columnVisibility: $columns) {
                     sidebar
                         .toolbar(.hidden, for: .navigationBar)
@@ -71,7 +73,7 @@ struct WorkspaceView: View {
             }
         }
         .onChange(of: model.server?.id) { id in
-            if !VisualFixture.enabled { lastServer = id?.uuidString ?? "" }
+            if !VisualFixture.enabled, let id { lastServer = id.uuidString }
             hits.removeAll()
             search = ""
             filter = .recent
@@ -111,50 +113,48 @@ struct WorkspaceView: View {
         }
     }
 
+    private var hasChatChrome: Bool {
+        model.state == .ready || model.selected != nil
+    }
+
     private var phoneWorkspace: some View {
         GeometryReader { geometry in
-            let width = max(1, min(420, geometry.size.width - 34))
-            let offset = min(width, max(0, (sidebarPresented ? width : 0) + drawerTranslation))
-            let progress = offset / max(1, width)
-            let active = sidebarPresented || offset > 0
-            let outline = RoundedRectangle(cornerRadius: 30, style: .continuous)
+            let inset: CGFloat = 14
+            let width = max(1, min(420, geometry.size.width - 26))
+            let traveled = (sidebarPresented ? width : 0) + drawerTranslation
+            let progress = min(1, max(0, traveled / width))
+            let coveringChat = sidebarPresented || progress > 0
             ZStack(alignment: .leading) {
                 conversation
                     .frame(width: geometry.size.width, height: geometry.size.height)
-                    .blur(radius: reduceTransparency ? 0 : 18 * progress, opaque: true)
-                    .accessibilityHidden(sidebarPresented)
-                    .allowsHitTesting(!active)
-                if active {
-                    palette.canvas.opacity((reduceTransparency ? 0.40 : 0.07) * progress)
-                        .contentShape(Rectangle())
-                        .ignoresSafeArea()
-                        .onTapGesture { setSidebar(false) }
-                        .accessibilityHidden(true)
-                    sidebar
-                        .frame(width: width)
-                        .frame(maxHeight: .infinity)
-                        .background {
-                            if reduceTransparency {
-                                palette.canvas
-                            } else if #available(iOS 26, *) {
-                                Color.clear.glassEffect(.regular, in: outline)
-                            } else {
-                                outline.fill(.ultraThinMaterial)
-                            }
-                        }
-                        .clipShape(outline)
-                        .overlay {
-                            outline.strokeBorder(.white.opacity(scheme == .dark ? 0.18 : 0.70), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
-                        .shadow(color: .black.opacity(scheme == .dark ? 0.24 : 0.12),
-                                radius: 20, x: 0, y: 8)
-                        .padding(.vertical, 6)
-                        .offset(x: (reduceMotion ? 0 : offset - width - 16 * (1 - progress)) + 10)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("chat.drawer")
-                        .transition(reduceMotion ? .identity : .offset(x: -width - 16).combined(with: .opacity))
-                }
+                    .accessibilityHidden(coveringChat)
+                    .allowsHitTesting(!coveringChat)
+
+                Rectangle()
+                    .fill(.regularMaterial)
+                    .overlay {
+                        if reduceTransparency { palette.canvas }
+                    }
+                    .opacity(progress)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { setSidebar(false) }
+                    .allowsHitTesting(coveringChat)
+                    .accessibilityHidden(true)
+
+                // The full history layout stays in the viewport while sliding
+                // a short distance into place. No transition that moves a
+                // second copy of the drawer offscreen, and no opaque card rim.
+                sidebar
+                    .frame(width: width)
+                    .frame(maxHeight: .infinity)
+                    .offset(x: inset - (reduceMotion ? 0 : 12 * (1 - progress)))
+                    .opacity(progress)
+                    .allowsHitTesting(sidebarPresented && drawerTranslation == 0)
+                    .accessibilityHidden(!sidebarPresented)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("chat.drawer")
+                    .accessibilityAction(.escape) { setSidebar(false) }
             }
             .simultaneousGesture(drawerDrag(width: width))
         }
@@ -179,8 +179,10 @@ struct WorkspaceView: View {
         ConversationView(model: model, openServers: { destination = .servers },
                          openModels: { destination = .models }, openProjects: { destination = .projects },
                          openSkills: { destination = .extensions },
-                         returnToWeb: { useNativeWorkspace = false }, readAloud: toggleReadAloud)
-            .chatBar(edge: .top) { conversationHeader }
+                         returnToWeb: returnToWeb, readAloud: toggleReadAloud)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if hasChatChrome { conversationHeader }
+            }
             .environment(\.colorScheme, ChatTheme.contrastingScheme(for: chatBackground) ?? scheme)
             .toolbar(.hidden, for: .navigationBar)
     }
@@ -236,18 +238,10 @@ struct WorkspaceView: View {
         .padding(.horizontal, 16)
         .padding(.top, 3).padding(.bottom, 8)
         .background {
-            let background = chatBackground ?? palette.canvas
-            if reduceTransparency {
-                background.ignoresSafeArea(edges: .top).allowsHitTesting(false)
-            } else {
-                // Leave real scrolling content behind the glass buttons. Soften
-                // the title alone, not the whole width of the navigation bar.
-                LinearGradient(stops: [.init(color: background, location: 0),
-                                       .init(color: background.opacity(0.72), location: 0.40),
-                                       .init(color: background.opacity(0.18), location: 0.75),
-                                       .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea(edges: .top).allowsHitTesting(false)
-            }
+            // An opaque, quiet navigation plane gives the individual glass
+            // control groups a stable substrate. Never draw a setup CTA under it.
+            (chatBackground ?? palette.canvas)
+                .ignoresSafeArea(edges: .top).allowsHitTesting(false)
         }
     }
 
@@ -268,12 +262,7 @@ struct WorkspaceView: View {
             }
             .lineLimit(1).truncationMode(.tail)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background {
-                if !reduceTransparency {
-                    (chatBackground ?? palette.canvas)
-                        .padding(.horizontal, -5).blur(radius: 8).allowsHitTesting(false)
-                }
-            }
+            .foregroundStyle(Color.primary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -314,7 +303,7 @@ struct WorkspaceView: View {
                 }
                 Button { destination = .settings } label: { Label("Settings", systemImage: "gearshape") }
             }
-            Button { useNativeWorkspace = false } label: {
+            Button(action: returnToWeb) {
                 Label("Back to Web", systemImage: "safari")
             }
             .accessibilityIdentifier("native.web")
@@ -362,6 +351,7 @@ struct WorkspaceView: View {
                         } label: { navigationRow("Conversation", icon: "bubble.left") }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Close History")
+                            .accessibilityIdentifier("history.close")
                         route("Projects", "folder", .projects)
                         route("Models", "square.stack", .models)
                         if canOpenWorkspace { route("Files & Changes", "doc.text", .workspace) }
@@ -571,6 +561,7 @@ struct WorkspaceView: View {
                         .modifier(ChatControlSurface(shape: Capsule()))
                 }
                 .accessibilityLabel("New Conversation")
+                .accessibilityIdentifier("history.new")
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     Button { searching = true } label: {

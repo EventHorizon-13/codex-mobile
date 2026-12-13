@@ -56,17 +56,32 @@ const http = createServer((request, response) => {
     trace(hasBrowserSession(request) ? 'shell-with-cookie' : 'shell-without-cookie');
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     response.end(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-      <style>body{padding:max(40px,env(safe-area-inset-top)) 22px;font:17px system-ui}button,input,a{font:inherit;display:block;margin:16px 0;min-height:44px}article{height:140vh}</style>
+      <style>
+        body{padding:max(40px,env(safe-area-inset-top)) 22px;font:17px system-ui}
+        button,input,a{font:inherit;display:block;margin:16px 0;min-height:44px}
+        article{height:140vh}
+        #drawer,#drawer-overlay{display:none;position:fixed}
+        #drawer.open,#drawer-overlay.open{display:block}
+        #drawer{inset:16px auto 16px 0;width:72%;z-index:101;padding:18px;background:#fff}
+        #drawer-overlay{inset:0;z-index:100;background:#0003}
+      </style>
       <title>Web client fixture</title>
       <p>Public Web shell</p>
       <p id="phase">Waiting for browser script</p>
       <form><button disabled>Pair this browser</button></form>
       <main hidden>
         <h1>Paired browser</h1>
-        <input aria-label="Draft" placeholder="Draft">
+        <div id="drawer-overlay"></div>
+        <section id="drawer">
+          <div id="drawer-projects"><p>Fixture conversation history</p></div>
+          <button id="drawer-close" type="button">Close browser history</button>
+          <p id="appearance-check" role="status"></p>
+        </section>
+        <header id="header"><button id="menu-btn" type="button">Open browser history</button></header>
+        <div id="msg-input-container"><input aria-label="Draft" placeholder="Draft"></div>
         <label>Attach document<input aria-label="Attach document" type="file" accept="image/*,application/pdf"></label>
         <a target="_blank" href="/details">Conversation details</a>
-        <article>History</article><p>End of history</p>
+        <article id="messages">History</article><p>End of history</p>
       </main>
       <script src="/browser-session.js"></script></html>`);
   } else if (request.method === 'GET' && request.url === '/health') {

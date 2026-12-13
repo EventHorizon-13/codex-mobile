@@ -34,6 +34,8 @@ if [[ "${1:-}" == web ]]; then
   xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$phone" \
     -only-testing:CodexMobileUITests/OnboardingTests/testWebLaunchAndPairedRelaunch \
     -resultBundlePath "$root/web-launch.xcresult" test-without-building
+  xcrun xcresulttool export attachments --path "$root/web-launch.xcresult" --output-path "$root/web-launch-attachments"
+  python3 "$helper" extract web "$root/web-launch-attachments" "$output"
   exit 0
 fi
 
@@ -52,6 +54,9 @@ capture() {
     status=1
   fi
 }
+if [[ "${1:-}" == audit ]]; then
+  capture "$phone" disconnected testDisconnectedNativeScreenDoesNotRenderChatGlass
+fi
 capture "$phone" iphone testPhoneConversationAndComposer
 capture "$pad" ipad testPadSplitConversation
 exit "$status"

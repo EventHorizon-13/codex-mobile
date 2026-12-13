@@ -67,6 +67,12 @@ final class OnboardingTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.terminate()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 6))
+        // Simulate a Build 15 upgrade with a saved Web session but no saved
+        // native connection. The stale mode must not open a setup dead end.
+        if let index = app.launchArguments.firstIndex(of: "-useNativeWorkspace") {
+            app.launchArguments[index + 1] = "YES"
+        }
+        app.launchArguments += ["-lastCodexServer", "00000000-0000-0000-0000-000000000000"]
         app.launch()
         // Never carry a WebKit accessibility subtree across process lifetimes.
         let reopened = app.webViews.firstMatch
@@ -76,6 +82,18 @@ final class OnboardingTests: XCTestCase {
               reopened.staticTexts["Authenticated model catalog"].exists else {
             return failedStage("restored-catalog", app)
         }
+        let history = reopened.buttons["Open browser history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 8) && history.isHittable)
+        history.tap()
+        guard reopened.staticTexts["App glass stylesheet active"].waitForExistence(timeout: 8) else {
+            return failedStage("restored-web-drawer-style", app)
+        }
+        let evidence = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                     uniformTypeIdentifier: "public.png")
+        evidence.name = "iphone-web-drawer.png"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        reopened.buttons["Close browser history"].tap()
         let details = reopened.links["Conversation details"]
         guard details.waitForExistence(timeout: 5), details.isHittable else {
             return failedStage("details-link", app)

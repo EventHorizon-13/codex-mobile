@@ -12,6 +12,24 @@
   };
   mark('script-ready');
 
+  const drawer = document.querySelector('#drawer');
+  const overlay = document.querySelector('#drawer-overlay');
+  const appearanceCheck = document.querySelector('#appearance-check');
+  const setDrawer = open => {
+    for (const element of [drawer, overlay]) element.classList.toggle('open', open);
+    if (!open) return;
+    setTimeout(() => {
+      const backdrop = getComputedStyle(overlay).backdropFilter;
+      const present = document.documentElement.dataset.codexMobileAppearance === 'v1'
+        && drawer.getBoundingClientRect().left >= 8
+        && /blur\((?:[1-9]\d?)(?:\.\d+)?px\)/.test(backdrop);
+      appearanceCheck.textContent = present ? 'App glass stylesheet active' : 'App glass stylesheet missing';
+    }, 420);
+  };
+  document.querySelector('#menu-btn').onclick = () => setDrawer(true);
+  document.querySelector('#drawer-close').onclick = () => setDrawer(false);
+  overlay.onclick = () => setDrawer(false);
+
   function connect(deviceToken) {
     setPhase('Checking model catalog');
     form.hidden = true;

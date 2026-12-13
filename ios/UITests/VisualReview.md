@@ -18,3 +18,14 @@ Open the **CodexMobile-visual-review** workflow artifact (7-day retention):
 - **ipad-split.png**: check the selected thread on the left and readable content on the right, in landscape, without overlap.
 
 The job fails if a selected test, device pair or required screenshot is missing. A partial artifact for diagnosis is not a pass. Only the named mock screenshots are copied to the upload folder. Reviewers must still inspect the pixels: geometry checks do not establish visual quality or verify real-device rendering, production authentication, native Bridge traffic or signed installation. The normal manual gateway suite excludes these opt-in methods.
+
+
+## Post–Build 15 release review
+
+App Store or SideStore compatibility is not established by typing, images, or screenshots in a desktop browser. For `[ios-audit]` CI runs, the installable artifact is disabled. Review downloaded, named iOS 26 screenshots in addition to test assertions; a green build alone does not clear the gate.
+
+- In disconnected native mode there is no chat toolbar above the connection action. A paired Web session outranks a stale native-mode preference with no saved native profile.
+- With an active native conversation, history can open by button and swipe. The leading label and all dock controls remain in the safe area. Tapping Close History returns to the unchanged conversation. Inspect the iPhone (portrait) and iPad (landscape) screenshots against the navigation and content reference before proposing a package.
+- WebKit cold relaunch validates the cookie, model catalog, and App-only style rendered on the approved main document. The fixture is local; no actual browser cookies or server credentials are uploaded.
+- Native smoke checks existing history, a mock model turn, the file/photo choices, visibility of dictation and the execution policy panel above the software keyboard. They are not a test of iPhone microphone permissions, an offline recognizer, the photo/file import from the user's device, or real OpenAI/OpenCode responses.
+- Collect these gaps explicitly. Do not label a package ready if the current scope still depends on an unverified pathway. Physical device verification is separate and only available when a suitable device is connected.

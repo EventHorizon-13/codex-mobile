@@ -77,9 +77,10 @@ jobs:
           path: ${{ runner.temp }}/codex-screens
           if-no-files-found: ignore
 
-  # Only a deliberately marked push runs the simulator check instead of IPA.
+  # A visual audit has no installable artifact. A clean compile does not
+  # supersede the recorded review of iOS screenshots and interactions.
   visual-review:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/native-ios' && startsWith(github.event.head_commit.message, '[ios-visual] ')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/native-ios' && (startsWith(github.event.head_commit.message, '[ios-visual] ') || startsWith(github.event.head_commit.message, '[ios-audit] '))
     runs-on: macos-26
     timeout-minutes: 24
     steps:
@@ -91,7 +92,7 @@ jobs:
           npm ci --omit=dev --ignore-scripts --no-audit --no-fund
           bash ios/prepare-previews.sh
       - name: Build once and capture phone and tablet layouts
-        run: bash ios/UITests/visual-review.sh
+        run: bash ios/UITests/visual-review.sh audit
       - name: Save only the named fixture screenshots
         if: always()
         uses: actions/upload-artifact@v7
@@ -102,7 +103,7 @@ jobs:
           retention-days: 7
 
   web-launch-review:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/native-ios' && startsWith(github.event.head_commit.message, '[ios-web] ')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/native-ios' && (startsWith(github.event.head_commit.message, '[ios-web] ') || startsWith(github.event.head_commit.message, '[ios-audit] '))
     runs-on: macos-26
     timeout-minutes: 18
     steps:
@@ -115,9 +116,16 @@ jobs:
           bash ios/prepare-previews.sh
       - name: Verify Web-first launch and session after restart
         run: bash ios/UITests/visual-review.sh web
+      - name: Save the named Web fixture screenshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: CodexMobile-web-review
+          path: ${{ runner.temp }}/codex-visual/iphone-web-drawer.png
+          if-no-files-found: error
+          retention-days: 7
 
   unsigned-ipa:
-    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, '[ios-visual] ')
+    if: github.event_name != 'push' || (!startsWith(github.event.head_commit.message, '[ios-visual] ') && !startsWith(github.event.head_commit.message, '[ios-audit] '))
     runs-on: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
