@@ -94,7 +94,7 @@ const http = createServer((request, response) => {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end('<meta name="viewport" content="width=device-width,initial-scale=1"><h1>Opened same-origin page</h1>');
   } else if (request.method === 'POST' && request.url === '/auth/session' &&
-      (request.headers['x-auth-token'] === 'test-enrollment' || request.headers['x-device-secret'] === 'test-device-secret')) {
+      (request.headers['x-auth-token'] === 'testenrollment' || request.headers['x-device-secret'] === 'test-device-secret')) {
     const device = request.headers['x-device-token'];
     if (device === 'fixture-web-device') {
       trace('enrolled');

@@ -87,7 +87,7 @@
     try {
       const response = await fetch('/auth/session', {
         method: 'POST', credentials: 'same-origin',
-        headers: { 'X-Device-Token': deviceToken, 'X-Auth-Token': 'test-enrollment' },
+        headers: { 'X-Device-Token': deviceToken, 'X-Auth-Token': 'testenrollment' },
       });
       if (!response.ok) throw new Error();
     } catch {

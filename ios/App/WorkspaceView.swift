@@ -130,7 +130,7 @@ struct WorkspaceView: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     // Interpolate blur radius, rather than fading a fully
                     // blurred snapshot on top of sharp text.
-                    .blur(radius: opaqueDrawer ? 0 : 15 * progress, opaque: true)
+                    .modifier(DrawerBackdropBlur(radius: opaqueDrawer ? 0 : 15 * progress))
                     .accessibilityHidden(coveringChat)
                     .allowsHitTesting(!coveringChat)
 
@@ -964,5 +964,28 @@ struct WebAddressView: View {
         }
         focused = false
         open(destination)
+    }
+}
+
+// Keep visual effects separate from the conversation's layout and hit-test
+// surfaces. In particular the UIKit-backed input must be tappable again
+// when the sheet folds away.
+private struct DrawerBackdropBlur: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) {
+            content.visualEffect { source, _ in
+                source.blur(radius: radius, opaque: true)
+            }
+        } else {
+            content.overlay {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .opacity(radius / 15)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }

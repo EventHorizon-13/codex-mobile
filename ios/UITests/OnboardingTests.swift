@@ -45,7 +45,9 @@ final class OnboardingTests: XCTestCase {
         let token = app.secureTextFields["server.token"]
         XCTAssertTrue(token.exists)
         token.tap()
-        token.typeText("test-enrollment")
+        let fixtureCode = "testenrollment"
+        token.typeText(fixtureCode)
+        XCTAssertEqual((token.value as? String)?.count, fixtureCode.count, "The secure field must receive the complete fixture code")
         app.buttons["Save"].tap()
         let history = app.buttons["chat.history"].firstMatch
         guard history.waitForExistence(timeout: 50) else {

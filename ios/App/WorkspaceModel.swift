@@ -139,7 +139,7 @@ final class WorkspaceModel: ObservableObject {
             // No saved connection or synthetic response injection: the standard
             // login, Socket.IO handshake, history and model requests still run.
             let fixture = ServerProfile(name: "Mock", address: VisualFixture.address)
-            simulatorCredential[fixture.id] = "test-enrollment"
+            simulatorCredential[fixture.id] = "testenrollment"
             servers = [fixture]
             switchServer(fixture)
         }

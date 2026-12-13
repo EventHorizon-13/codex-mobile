@@ -18,7 +18,7 @@ final class WebConversationTests: XCTestCase {
         address.typeText("http://localhost:49162")
         let token = app.secureTextFields["server.token"]
         token.tap()
-        token.typeText("test-enrollment")
+        token.typeText("testenrollment")
         let save = app.buttons["Save"]
         save.tap()
         XCTAssertTrue(waitForGone(save), app.debugDescription)
@@ -183,7 +183,8 @@ final class VisualReviewTests: XCTestCase {
         capture("iphone-history-over-conversation")
         home.tap()
 
-        tap(composer)
+        waitForActionable(composer, diagnostic: "iphone-connection-failure")
+        composer.tap()
         dismissKeyboardIntroduction(in: app)
         composer.typeText("Add a test for whitespace.")
         let send = app.buttons["composer.send"]

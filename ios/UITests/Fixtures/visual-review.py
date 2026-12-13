@@ -42,7 +42,7 @@ def extract(group, source, output):
             shutil.copyfile(file, output / (failure + ".png"))
     missing = []
     for name in expected:
-        file = next((file for title, file in candidates.items() if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", title)), None)
+        file = next((file for title, file in candidates.items() if re.search(r"(?<![\w-])" + re.escape(name) + r"(?=$|[._\s])", title)), None)
         if file is None or not file.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
             missing.append(name)
             continue
