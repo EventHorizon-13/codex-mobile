@@ -162,7 +162,13 @@ final class VisualReviewTests: XCTestCase {
         }
         capture("iphone-history")
         home.tap()
-        waitForActionable(history)
+        let drawerClosed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: home)
+        guard XCTWaiter.wait(for: [drawerClosed], timeout: 12) == .completed else {
+            capture("iphone-connection-failure")
+            return XCTFail("The first close action left the drawer on screen")
+        }
+        waitForActionable(history, diagnostic: "iphone-connection-failure")
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.45))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.45))
         start.press(forDuration: 0.04, thenDragTo: end)

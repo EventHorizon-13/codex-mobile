@@ -113,6 +113,11 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "hello")
         XCUIDevice.shared.orientation = .portrait
+        // Exercise a normal background-then-cold-open life cycle. An
+        // immediate hard stop tests a different WebKit durability contract.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 4) ||
+                      app.state == .runningBackgroundSuspended)
         app.terminate()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 6))
         // Simulate a Build 15 upgrade with a saved Web session but no saved

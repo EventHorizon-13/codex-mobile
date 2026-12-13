@@ -128,7 +128,7 @@ struct WorkspaceView: View {
             ZStack(alignment: .leading) {
                 conversation
                     .frame(width: geometry.size.width, height: geometry.size.height)
-                    .accessibilityHidden(coveringChat)
+                    .accessibilityHidden(sidebarPresented)
 
                 // Keep the invisible drawer and scrim out of both the
                 // hit-test and accessibility trees when fully closed.
@@ -169,7 +169,9 @@ struct WorkspaceView: View {
                         .accessibilityIdentifier("chat.drawer")
                         .accessibilityAction(.escape) { setSidebar(false) }
                         .accessibilityHidden(!sidebarPresented)
-                        .transition(.opacity)
+                        // Remove interactive elements immediately on close;
+                        // only the separate material backdrop fades out.
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
                 }
             }
             .simultaneousGesture(drawerDrag(width: width))
