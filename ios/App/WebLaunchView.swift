@@ -70,9 +70,6 @@ struct WebLaunchView: View {
                 lastNativeServer = id.uuidString
             }
         }
-        .onChange(of: native) { native in
-            if !native { model.switchServer(nil) }
-        }
         .alert("Switch websites?", isPresented: Binding(
             get: { replacement != nil }, set: { if !$0 { replacement = nil } }
         ), presenting: replacement) { next in
@@ -127,6 +124,10 @@ struct WebLaunchView: View {
         preferHostedSetup = true
         askedForNativeInThisLaunch = false
         native = false
+        // Only an explicit switch to Web disconnects the native transport.
+        // Preference reconciliation while the setup sheet closes must not
+        // cancel a connection already requested by the owner.
+        model.switchServer(nil)
     }
 
     private func confirmChange() {

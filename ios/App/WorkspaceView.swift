@@ -129,31 +129,35 @@ struct WorkspaceView: View {
                     .accessibilityHidden(coveringChat)
                     .allowsHitTesting(!coveringChat)
 
-                Rectangle()
-                    .fill(.regularMaterial)
-                    .overlay {
-                        if reduceTransparency { palette.canvas }
-                    }
-                    .opacity(progress)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { setSidebar(false) }
-                    .allowsHitTesting(coveringChat)
-                    .accessibilityHidden(true)
+                // Keep the invisible drawer and scrim out of both the
+                // hit-test and accessibility trees when fully closed.
+                if coveringChat {
+                    Rectangle()
+                        .fill(.regularMaterial)
+                        .overlay {
+                            if reduceTransparency { palette.canvas }
+                        }
+                        .opacity(progress)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { setSidebar(false) }
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
 
-                // The full history layout stays in the viewport while sliding
-                // a short distance into place. No transition that moves a
-                // second copy of the drawer offscreen, and no opaque card rim.
-                sidebar
-                    .frame(width: width)
-                    .frame(maxHeight: .infinity)
-                    .offset(x: inset - (reduceMotion ? 0 : 12 * (1 - progress)))
-                    .opacity(progress)
-                    .allowsHitTesting(sidebarPresented && drawerTranslation == 0)
-                    .accessibilityHidden(!sidebarPresented)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("chat.drawer")
-                    .accessibilityAction(.escape) { setSidebar(false) }
+                    // Slide only a short distance to keep the controls
+                    // inside the available width throughout the gesture.
+                    sidebar
+                        .frame(width: width)
+                        .frame(maxHeight: .infinity)
+                        .offset(x: inset - (reduceMotion ? 0 : 12 * (1 - progress)))
+                        .opacity(progress)
+                        .allowsHitTesting(sidebarPresented && drawerTranslation == 0)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("chat.drawer")
+                        .accessibilityAction(.escape) { setSidebar(false) }
+                        .accessibilityHidden(!sidebarPresented)
+                        .transition(.opacity)
+                }
             }
             .simultaneousGesture(drawerDrag(width: width))
         }
@@ -193,19 +197,12 @@ struct WorkspaceView: View {
                     if horizontal == .regular { columns = columns == .detailOnly ? .all : .detailOnly }
                     else { setSidebar(true) }
                 } label: {
-                    Group {
-                        if horizontal == .regular {
-                            Image(systemName: "sidebar.left").font(.system(size: 19, weight: .medium))
-                        } else {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Capsule().frame(width: 18, height: 2)
-                                Capsule().frame(width: 11, height: 2)
-                            }
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .modifier(ChatControlSurface(shape: Circle()))
+                    Image(systemName: horizontal == .regular ? "sidebar.left" : "line.3.horizontal")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .modifier(ChatControlSurface(shape: Circle()))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Conversations")

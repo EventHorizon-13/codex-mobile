@@ -274,6 +274,9 @@ final class VisualReviewTests: XCTestCase {
             object: element)
         let result = XCTWaiter.wait(for: [ready], timeout: timeout)
         if result != .completed, let diagnostic { capture(diagnostic) }
+        if result != .completed {
+            print("Review control exists=\(element.exists), enabled=\(element.isEnabled), hittable=\(element.isHittable), frame=\(element.frame)")
+        }
         XCTAssertEqual(result, .completed, "Missing actionable element: \(element)")
     }
 
