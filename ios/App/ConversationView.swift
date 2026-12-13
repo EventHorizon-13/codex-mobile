@@ -167,6 +167,7 @@ struct ConversationView: View {
                     Text("Connect to Codex").font(ChatStyle.title).accessibilityAddTraits(.isHeader)
                     if let notice = model.notification {
                         Text(notice).foregroundStyle(.secondary).textSelection(.enabled)
+                            .accessibilityIdentifier("connection.notice")
                     } else {
                         Text("Connect your server to open your projects and conversations.")
                             .font(.body).foregroundStyle(.secondary).lineSpacing(3).frame(maxWidth: 290)

@@ -75,10 +75,10 @@ const http = createServer((request, response) => {
         <div id="drawer-overlay"></div>
         <section id="drawer">
           <div id="drawer-projects"><p>Fixture conversation history</p></div>
-          <button id="drawer-close" type="button">Close browser history</button>
+          <button id="drawer-close" type="button" aria-label="Close browser history">×</button>
           <p id="appearance-check" role="status"></p>
         </section>
-        <header id="header"><button id="menu-btn" type="button">Open browser history</button></header>
+        <header id="header"><button id="menu-btn" type="button" aria-label="Open browser history">☰</button></header>
         <div id="msg-input-container"><input aria-label="Draft" placeholder="Draft"></div>
         <label>Attach document<input aria-label="Attach document" type="file" accept="image/*,application/pdf"></label>
         <a target="_blank" href="/details">Conversation details</a>
@@ -113,6 +113,14 @@ const http = createServer((request, response) => {
   else response.writeHead(401).end();
 });
 const server = new WebSocketServer({ server: http, path: '/socket.io/' });
+http.on('upgrade', request => {
+  const isFixtureBrowser = hasBrowserSession(request);
+  trace(isFixtureBrowser ? 'browser-upgrade' : 'other-upgrade');
+});
+http.on('clientError', (_error, socket) => {
+  trace('http-client-error');
+  socket.destroy();
+});
 server.on('connection', (socket, request) => {
   trace('socket-connected');
   let sequence = 0;

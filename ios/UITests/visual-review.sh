@@ -32,12 +32,18 @@ kill -0 "$pid"
 curl -fsS http://127.0.0.1:49162/healthz > /dev/null
 
 
+gateway_trace() {
+  xcrun simctl spawn "$1" log show --last 20m --style compact \
+    --predicate 'subsystem == "com.eventhorizon13.codexmobile.review"' || true
+}
+
 if [[ "${1:-}" == web ]]; then
   status=0
   xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$phone" \
     -only-testing:CodexMobileUITests/OnboardingTests/testWebLaunchAndPairedRelaunch \
     -only-testing:CodexMobileUITests/OnboardingTests/testNativeEnrollmentPrefillsConfirmedHostAndOpensChat \
     -resultBundlePath "$root/web-launch.xcresult" test-without-building || status=1
+  gateway_trace "$phone"
   if [[ -d "$root/web-launch.xcresult" ]]; then
     xcrun xcresulttool export attachments --path "$root/web-launch.xcresult" --output-path "$root/web-launch-attachments" || status=1
     python3 "$helper" extract web "$root/web-launch-attachments" "$output" || status=1
@@ -52,6 +58,7 @@ capture() {
   xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$device" \
     -only-testing:"CodexMobileUITests/VisualReviewTests/$method" \
     -resultBundlePath "$bundle" test-without-building || status=1
+  gateway_trace "$device"
   if [ -d "$bundle" ]; then
     xcrun xcresulttool export attachments --path "$bundle" --output-path "$exported" || status=1
     python3 "$helper" extract "$group" "$exported" "$output" || status=1

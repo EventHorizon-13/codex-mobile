@@ -54,7 +54,9 @@ final class OnboardingTests: XCTestCase {
             shot.name = "iphone-native-enrollment-failure.png"
             shot.lifetime = .keepAlways
             add(shot)
-            return XCTFail("Native connection did not reach its chat shell")
+            let notice = app.staticTexts["connection.notice"]
+            let detail = notice.exists ? notice.label : "no connection notice"
+            return XCTFail("Native connection did not reach its chat shell: \(detail)")
         }
         XCTAssertFalse(app.webViews.firstMatch.exists, "Native chat must not be the Web surface")
         XCTAssertFalse(app.buttons["Manage Servers"].exists)

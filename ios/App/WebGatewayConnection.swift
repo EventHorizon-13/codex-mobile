@@ -1,5 +1,8 @@
 import CodexProtocol
 import Foundation
+#if DEBUG && targetEnvironment(simulator)
+import OSLog
+#endif
 
 @MainActor
 final class WebGatewayConnection {
@@ -16,6 +19,19 @@ final class WebGatewayConnection {
         config.httpCookieStorage = nil
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }()
+    private static func reviewTrace(_ fixture: Bool, _ stage: String, error: (any Error)? = nil) {
+        #if DEBUG && targetEnvironment(simulator)
+        guard fixture else { return }
+        let logger = Logger(subsystem: "com.eventhorizon13.codexmobile.review", category: "gateway")
+        if let error {
+            let failure = error as NSError
+            logger.notice("\(stage, privacy: .public) \(failure.domain, privacy: .public) \(failure.code, privacy: .public)")
+        } else {
+            logger.notice("\(stage, privacy: .public)")
+        }
+        #endif
+    }
+
     private var socket: URLSessionWebSocketTask?
     private var reader: Task<Void, Never>?
     private var pending: [Int: Pending] = [:]
@@ -44,6 +60,7 @@ final class WebGatewayConnection {
             authenticated = try await authorize(url, device: device, value: enrollment, deviceSecret: false)
         }
         guard requested == generation else { throw CancellationError() }
+        Self.reviewTrace(fixture, "http-enrolled")
         if !fixture, let secret = authenticated["deviceSecret"].string {
             try ServerProfiles.setToken(secret, for: profileID, slot: "web-device")
         }
@@ -59,11 +76,13 @@ final class WebGatewayConnection {
         request.setValue("CodexMobile-iOS/0.2", forHTTPHeaderField: "User-Agent")
         let authPacket: String
         if let cookie = authenticated["sessionCookie"].string {
+            Self.reviewTrace(fixture, "http-cookie-present")
             request.setValue("codex_session=" + cookie, forHTTPHeaderField: "Cookie")
             authPacket = "40" + String(decoding: try JSONEncoder().encode(["deviceToken": device]), as: UTF8.self)
         } else if let token = authenticated["sessionToken"].string, !token.isEmpty {
             authPacket = try WebSocketPacket.connect(device: device, session: token)
         } else {
+            Self.reviewTrace(fixture, "http-no-session")
             throw AppServerConnection.Failure.malformed
         }
         let socket = session.webSocketTask(with: request)
@@ -71,6 +90,7 @@ final class WebGatewayConnection {
         self.socket = socket
         let result = try await wait(id: 0) { [weak self, socket] in
             guard let self else { return }
+            Self.reviewTrace(fixture, "socket-resuming")
             socket.resume()
             self.reader = Task { [weak self, socket] in
                 while !Task.isCancelled {
@@ -81,6 +101,7 @@ final class WebGatewayConnection {
                         try await self.receive(try WebSocketPacket.parse(text), auth: authPacket, socket: socket)
                     } catch {
                         guard let self, self.socket === socket else { return }
+                        Self.reviewTrace(fixture, "socket-read-failure", error: error)
                         self.resolve(0, .failure(error))
                         self.disconnect(error)
                         return

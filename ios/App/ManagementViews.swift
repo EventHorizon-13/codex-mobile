@@ -104,6 +104,11 @@ struct ServerEditor: View {
     @State private var token = ""
     @State private var error: String?
 
+    private var isEnrollment: Bool {
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+        return url.scheme == "https" || allowsSimulatorGateway(url)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -115,8 +120,10 @@ struct ServerEditor: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField(address.trimmingCharacters(in: .whitespaces).hasPrefix("https://")
-                                ? "Web enrollment token" : "Bearer token", text: $token)
+                    SecureField(isEnrollment ? "Web enrollment token" : "Bearer token", text: $token)
+                        // These are app-managed credentials, not account passwords.
+                        // An enrollment code should never trigger Save Password.
+                        .textContentType(isEnrollment ? .oneTimeCode : nil)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("server.token")
