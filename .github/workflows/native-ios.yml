@@ -91,8 +91,15 @@ jobs:
         run: |
           npm ci --omit=dev --ignore-scripts --no-audit --no-fund
           bash ios/prepare-previews.sh
-      - name: Build once and capture phone and tablet layouts
-        run: bash ios/UITests/visual-review.sh audit
+      - name: Verify native interactions and record screenshots
+        env:
+          PHONE_TOUCH_ONLY: ${{ startsWith(github.event.head_commit.message, '[ios-audit] [phone-touch] ') }}
+        run: |
+          if [[ "$PHONE_TOUCH_ONLY" == true ]]; then
+            bash ios/UITests/visual-review.sh phone-touch
+          else
+            bash ios/UITests/visual-review.sh audit
+          fi
       - name: Save only the named fixture screenshots
         if: always()
         uses: actions/upload-artifact@v7
@@ -103,7 +110,7 @@ jobs:
           retention-days: 7
 
   web-launch-review:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/native-ios' && (startsWith(github.event.head_commit.message, '[ios-web] ') || startsWith(github.event.head_commit.message, '[ios-audit] '))
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/native-ios' && (startsWith(github.event.head_commit.message, '[ios-web] ') || startsWith(github.event.head_commit.message, '[ios-audit] ')) && !startsWith(github.event.head_commit.message, '[ios-audit] [phone-touch] ')
     runs-on: macos-26
     timeout-minutes: 18
     steps:

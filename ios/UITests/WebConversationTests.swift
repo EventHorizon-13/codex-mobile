@@ -238,6 +238,46 @@ final class VisualReviewTests: XCTestCase {
     }
 
     @MainActor
+    func testRepeatedHistoryScreenTouches() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = openFixture()
+        let history = app.buttons["chat.history"].firstMatch
+        waitForActionable(history, timeout: 45, diagnostic: "iphone-connection-failure")
+
+        // Record the known-good visible target before opening the overlay.
+        // Send the same real screen touch on each attempt, independent of
+        // whether XCTest can resolve the glass hierarchy's AX hit point.
+        let target = history.frame
+        let bounds = app.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let touch = origin.withOffset(CGVector(dx: target.midX - bounds.minX,
+                                               dy: target.midY - bounds.minY))
+        let close = app.buttons["history.close"]
+        let row = app.buttons["thread.test-web-thread"]
+        for attempt in 1...3 {
+            print("DRAWER_TOUCH attempt=\(attempt) axHittableBefore=\(history.isHittable)")
+            touch.tap()
+            guard row.waitForExistence(timeout: 10), close.isHittable else {
+                capture("iphone-connection-failure")
+                return XCTFail("Physical screen tap \(attempt) did not reveal the history row")
+            }
+            if attempt < 3 {
+                close.tap()
+                let closed = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "exists == false"), object: close)
+                guard XCTWaiter.wait(for: [closed], timeout: 10) == .completed else {
+                    capture("iphone-connection-failure")
+                    return XCTFail("Drawer did not close after physical screen tap \(attempt)")
+                }
+            }
+        }
+        row.tap()
+        _ = verifyConversation(app)
+        capture("iphone-touch-history")
+    }
+
+    @MainActor
     func testPadSplitConversation() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft

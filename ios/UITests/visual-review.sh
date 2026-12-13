@@ -67,6 +67,10 @@ capture() {
     status=1
   fi
 }
+if [[ "${1:-}" == phone-touch ]]; then
+  capture "$phone" iphone-touch testRepeatedHistoryScreenTouches
+  exit "$status"
+fi
 if [[ "${1:-}" == audit ]]; then
   capture "$phone" disconnected testDisconnectedNativeScreenDoesNotRenderChatGlass
 fi
