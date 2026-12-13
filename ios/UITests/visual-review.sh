@@ -71,6 +71,9 @@ if [[ "${1:-}" == audit ]]; then
   capture "$phone" disconnected testDisconnectedNativeScreenDoesNotRenderChatGlass
 fi
 capture "$phone" iphone testPhoneConversationAndComposer
+# Keep the two simulated devices from retaining concurrent UI processes
+# on the same ephemeral runner. This does not touch any user device.
+xcrun simctl shutdown "$phone" || true
 xcrun simctl bootstatus "$pad" -b
 capture "$pad" ipad testPadSplitConversation
 exit "$status"

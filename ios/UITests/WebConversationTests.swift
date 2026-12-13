@@ -233,8 +233,19 @@ final class VisualReviewTests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = openFixture()
         XCTAssertGreaterThan(app.frame.width, app.frame.height, "Run on a landscape iPad")
+        // Let the transport publish the connected workspace before asking
+        // XCTest to resolve hittability repeatedly throughout the split view.
+        let chrome = app.buttons["chat.history"].firstMatch
+        guard chrome.waitForExistence(timeout: 30) else {
+            capture("ipad-connection-failure")
+            return XCTFail("The tablet did not publish its connected workspace")
+        }
         let row = app.buttons["thread.test-web-thread"]
-        waitForActionable(row, timeout: 50, diagnostic: "ipad-connection-failure")
+        guard row.waitForExistence(timeout: 50) else {
+            capture("ipad-connection-failure")
+            return XCTFail("Connected tablet did not receive its first history row")
+        }
+        waitForActionable(row, timeout: 15, diagnostic: "ipad-connection-failure")
         row.tap()
         let composer = verifyConversation(app)
         XCTAssertTrue(row.isHittable, "The selected thread must stay visible beside its conversation")
