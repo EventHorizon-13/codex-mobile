@@ -36,6 +36,10 @@ def extract(group, source, output):
                 file = source / attachment["exportedFileName"]
                 if file.resolve().parent == source.resolve() and file.is_file():
                     candidates[attachment.get("suggestedHumanReadableName", file.name)] = file
+    for title, file in candidates.items():
+        failure = next((label for label in ("iphone-connection-failure", "ipad-connection-failure", "iphone-native-enrollment-failure", "iphone-web-failure") if label in title), None)
+        if failure and file.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+            shutil.copyfile(file, output / (failure + ".png"))
     missing = []
     for name in expected:
         file = next((file for title, file in candidates.items() if name in title), None)

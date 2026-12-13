@@ -24,9 +24,47 @@ final class OnboardingTests: XCTestCase {
     }
 
     @MainActor
-    func testWebLaunchAndPairedRelaunch() {
+    func testNativeEnrollmentPrefillsConfirmedHostAndOpensChat() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                "--codex-web-shell-test", "--codex-ui-test-gateway", "-useNativeWorkspace", "NO"]
+        app.launchEnvironment["CODEX_UI_TEST_GATEWAY"] = "1"
+        app.launchEnvironment["CODEX_WEB_TEST_SUITE"] = UUID().uuidString
+        app.launch()
+        let endpoint = "http://localhost:49162"
+        let address = app.textFields["web.address"]
+        XCTAssertTrue(address.waitForExistence(timeout: 8))
+        address.tap()
+        address.typeText(endpoint)
+        app.buttons["web.native"].tap()
+        let nativeAddress = app.textFields["server.address"]
+        XCTAssertTrue(nativeAddress.waitForExistence(timeout: 8))
+        XCTAssertEqual(nativeAddress.value as? String, endpoint + "/")
+        let token = app.secureTextFields["server.token"]
+        XCTAssertTrue(token.exists)
+        token.tap()
+        token.typeText("test-enrollment")
+        app.buttons["Save"].tap()
+        let history = app.buttons["chat.history"].firstMatch
+        guard history.waitForExistence(timeout: 50) else {
+            let shot = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                     uniformTypeIdentifier: "public.png")
+            shot.name = "iphone-native-enrollment-failure.png"
+            shot.lifetime = .keepAlways
+            add(shot)
+            return XCTFail("Native connection did not reach its chat shell")
+        }
+        XCTAssertFalse(app.webViews.firstMatch.exists, "Native chat must not be the Web surface")
+        XCTAssertFalse(app.buttons["Manage Servers"].exists)
+        history.tap()
+        XCTAssertTrue(app.buttons["thread.test-web-thread"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testWebLaunchAndPairedRelaunch() {
+        continueAfterFailure = false
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
@@ -144,6 +182,11 @@ final class OnboardingTests: XCTestCase {
         evidence.name = "web-fixture-" + stage
         evidence.lifetime = .keepAlways
         add(evidence)
+        let snapshot = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                     uniformTypeIdentifier: "public.png")
+        snapshot.name = "iphone-web-failure.png"
+        snapshot.lifetime = .keepAlways
+        add(snapshot)
         XCTFail(summary)
     }
 }

@@ -31,6 +31,7 @@ const models = ['a', 'b'].map((suffix, index) => ({
 }));
 
 const fixtureCookie = 'fixture_web=' + require('node:crypto').randomUUID();
+const nativeSessions = new Map();
 const hasBrowserSession = request => String(request.headers.cookie || '').split(/;\s*/).includes(fixtureCookie);
 
 const client = require('node:fs').readFileSync(require('node:path').join(__dirname, 'browser-session.js'));
@@ -94,12 +95,20 @@ const http = createServer((request, response) => {
     response.end('<meta name="viewport" content="width=device-width,initial-scale=1"><h1>Opened same-origin page</h1>');
   } else if (request.method === 'POST' && request.url === '/auth/session' &&
       (request.headers['x-auth-token'] === 'test-enrollment' || request.headers['x-device-secret'] === 'test-device-secret')) {
-    if (request.headers['x-device-token'] === 'fixture-web-device') {
+    const device = request.headers['x-device-token'];
+    if (device === 'fixture-web-device') {
       trace('enrolled');
       response.setHeader('Set-Cookie', fixtureCookie + '; HttpOnly; Max-Age=3600; Path=/; SameSite=Strict');
+    } else if (typeof device === 'string' && /^[a-f0-9-]{36}$/i.test(device)) {
+      const session = 'codex_session=' + require('node:crypto').randomUUID();
+      nativeSessions.set(device, session);
+      response.setHeader('Set-Cookie', session + '; HttpOnly; Max-Age=3600; Path=/; SameSite=Strict');
+      trace('native-enrolled');
+    } else {
+      return response.writeHead(400).end();
     }
     response.writeHead(201, { 'content-type': 'application/json' })
-      .end(JSON.stringify({ ok: true, sessionToken: 'test-session', deviceSecret: 'test-device-secret' }));
+      .end(JSON.stringify({ ok: true, deviceSecret: 'test-device-secret' }));
   } else if (request.url === '/healthz') response.end('ok');
   else response.writeHead(401).end();
 });
@@ -118,8 +127,11 @@ server.on('connection', (socket, request) => {
     if (packet.startsWith('40')) {
       const authorization = JSON.parse(packet.slice(2));
       const browser = authorization.deviceToken === 'fixture-web-device';
-      const allowed = browser ? hasBrowserSession(request) : authorization.sessionToken === 'test-session' && !!authorization.deviceToken;
-      if (browser) trace(allowed ? 'socket-authorized' : 'socket-denied');
+      const nativeSession = nativeSessions.get(authorization.deviceToken);
+      const allowed = browser ? hasBrowserSession(request) : Boolean(nativeSession)
+        && String(request.headers.cookie || '').split(/;\s*/).includes(nativeSession);
+      trace(browser ? (allowed ? 'socket-authorized' : 'socket-denied')
+        : (allowed ? 'native-socket-authorized' : 'native-socket-denied'));
       if (!allowed) {
         socket.send('44{"message":"unauthorized"}');
         return;
@@ -137,9 +149,10 @@ server.on('connection', (socket, request) => {
     const send = result => socket.send('43' + ack + JSON.stringify([{ ok: true, ...result }]));
     switch (method) {
     case 'thread:list':
+      trace('history-listed');
       send({ threads: [thread], nextCursor: null }); break;
     case 'models:read':
-      if (hasBrowserSession(request)) trace('models-read');
+      trace(hasBrowserSession(request) ? 'models-read' : 'native-models-read');
       send({ models }); break;
     case 'thread:history':
       send({ thread: { ...thread, turns: payload.cursor

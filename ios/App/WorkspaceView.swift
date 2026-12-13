@@ -72,8 +72,7 @@ struct WorkspaceView: View {
                 model.switchServer(remembered)
             }
         }
-        .onChange(of: model.server?.id) { id in
-            if !VisualFixture.enabled, let id { lastServer = id.uuidString }
+        .onChange(of: model.server?.id) { _ in
             hits.removeAll()
             search = ""
             filter = .recent
@@ -816,7 +815,8 @@ struct WorkspaceView: View {
 /// owns its login, keyboard, navigation and toolbars after this view closes.
 struct WebAddressView: View {
     let open: (URL) -> Void
-    let native: () -> Void
+    let native: (URL?) -> Void
+    let preferNative: Bool
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.verticalSizeClass) private var heightClass
@@ -824,7 +824,8 @@ struct WebAddressView: View {
     @State private var address: String
     @State private var showError = false
 
-    init(current: URL?, open: @escaping (URL) -> Void, native: @escaping () -> Void) {
+    init(current: URL?, preferNative: Bool = false, open: @escaping (URL) -> Void, native: @escaping (URL?) -> Void) {
+        self.preferNative = preferNative
         self.open = open
         self.native = native
         _address = State(initialValue: current?.absoluteString ?? "")
@@ -854,21 +855,16 @@ struct WebAddressView: View {
                     Text("Codex Mobile")
                         .font(.system(.title, design: .default).weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
-                    Text("Enter your Codex web address.")
+                    Text(preferNative ? "Connect once to open native chat." : "Enter your Codex web address.")
                         .font(.subheadline).foregroundStyle(.secondary).padding(.top, 8)
                     addressControls.padding(.top, 24)
-                    Text("Touch and hold the page with two fingers to change the site or switch modes.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                        .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 300).padding(.top, 15)
-                    Button(action: native) {
-                        Text("Use Native Mode").font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 14).frame(minHeight: 44)
+                    if !preferNative {
+                        Text("Touch and hold the page with two fingers to change the site or switch modes.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 300).padding(.top, 15)
+                        nativeButton.padding(.top, 8)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("web.native")
-                    .padding(.top, 8)
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
@@ -894,7 +890,9 @@ struct WebAddressView: View {
                         .multilineTextAlignment(.leading)
                         .submitLabel(.go)
                         .focused($focused)
-                        .onSubmit(submit)
+                        .onSubmit {
+                            if preferNative { submitNative() } else { submit() }
+                        }
                         .onChange(of: address) { _ in showError = false }
                         .privacySensitive()
                         .accessibilityLabel("Codex web address")
@@ -915,17 +913,18 @@ struct WebAddressView: View {
                     Text("Use an HTTPS domain without a path, password or token.")
                         .font(.footnote).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }
+                if preferNative { nativeButton }
                 Button(action: submit) {
                     HStack(spacing: 8) {
-                        if let site { Text("Open \(site)").fixedSize(horizontal: false, vertical: true) }
+                        if !preferNative, let site { Text("Open \(site)").fixedSize(horizontal: false, vertical: true) }
                         else { Text("Open Web App") }
-                        Image(systemName: "arrow.right").font(.subheadline.weight(.semibold))
+                        if !preferNative { Image(systemName: "arrow.right").font(.subheadline.weight(.semibold)) }
                     }
                     .font(.body.weight(.semibold))
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: 17, style: .continuous),
-                                                 tint: site == nil ? nil : Color(red: 0.09, green: 0.34, blue: 0.84)))
+                                                 tint: preferNative || site == nil ? nil : Color(red: 0.09, green: 0.34, blue: 0.84)))
                     .opacity(address.isEmpty ? 0.52 : 1)
                 }
                 .buttonStyle(.plain)
@@ -933,6 +932,29 @@ struct WebAddressView: View {
                 .accessibilityIdentifier("web.open")
             }
         }
+    }
+
+    private var nativeButton: some View {
+        Button(action: submitNative) {
+            if preferNative {
+                Label("Connect Native Chat", systemImage: "arrow.right")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: 17, style: .continuous),
+                                                 tint: Color(red: 0.09, green: 0.34, blue: 0.84)))
+            } else {
+                Text("Use Native Mode").font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("web.native")
+    }
+
+    private func submitNative() {
+        focused = false
+        native(destination)
     }
 
     private func submit() {

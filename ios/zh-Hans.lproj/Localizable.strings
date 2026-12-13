@@ -567,3 +567,6 @@
 "Retired credential" = "旧凭证已停用";
 
 "Connecting…" = "正在连接…";
+
+"Connect once to open native chat." = "配对一次，以后直接打开原生对话。";
+"Connect Native Chat" = "连接原生对话";

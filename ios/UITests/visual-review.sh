@@ -15,6 +15,8 @@ test -n "$phone" && test -n "$pad"
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
 common=(-project ios/CodexMobile.xcodeproj -scheme CodexMobile -configuration Debug
         -derivedDataPath "$root/DerivedData" -parallel-testing-enabled NO)
+# Finish booting independently of Xcode's UI-test launch watchdog.
+xcrun simctl bootstatus "$phone" -b
 # Both devices use the same host architecture and simulator runtime.
 xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$phone" \
   ONLY_ACTIVE_ARCH=YES build-for-testing
@@ -31,12 +33,16 @@ curl -fsS http://127.0.0.1:49162/healthz > /dev/null
 
 
 if [[ "${1:-}" == web ]]; then
+  status=0
   xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$phone" \
     -only-testing:CodexMobileUITests/OnboardingTests/testWebLaunchAndPairedRelaunch \
-    -resultBundlePath "$root/web-launch.xcresult" test-without-building
-  xcrun xcresulttool export attachments --path "$root/web-launch.xcresult" --output-path "$root/web-launch-attachments"
-  python3 "$helper" extract web "$root/web-launch-attachments" "$output"
-  exit 0
+    -only-testing:CodexMobileUITests/OnboardingTests/testNativeEnrollmentPrefillsConfirmedHostAndOpensChat \
+    -resultBundlePath "$root/web-launch.xcresult" test-without-building || status=1
+  if [[ -d "$root/web-launch.xcresult" ]]; then
+    xcrun xcresulttool export attachments --path "$root/web-launch.xcresult" --output-path "$root/web-launch-attachments" || status=1
+    python3 "$helper" extract web "$root/web-launch-attachments" "$output" || status=1
+  fi
+  exit "$status"
 fi
 
 status=0
@@ -58,5 +64,6 @@ if [[ "${1:-}" == audit ]]; then
   capture "$phone" disconnected testDisconnectedNativeScreenDoesNotRenderChatGlass
 fi
 capture "$phone" iphone testPhoneConversationAndComposer
+xcrun simctl bootstatus "$pad" -b
 capture "$pad" ipad testPadSplitConversation
 exit "$status"

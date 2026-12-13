@@ -147,7 +147,8 @@ final class VisualReviewTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = openFixture()
         let history = app.buttons["chat.history"].firstMatch
-        tap(history)
+        waitForActionable(history, timeout: 50, diagnostic: "iphone-connection-failure")
+        history.tap()
         let row = app.buttons["thread.test-web-thread"]
         waitForActionable(row)
         let home = app.buttons["history.close"]
@@ -197,9 +198,16 @@ final class VisualReviewTests: XCTestCase {
         // opening system Photos or sending any real file.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.23)).tap()
         if !send.isHittable { composer.tap() }
+        let effort = app.buttons["composer.effort"]
+        tap(effort)
+        tap(app.buttons["composer.models"])
+        tap(app.buttons["Mock B"])
+        tap(button(app, "完成", "Done"))
+        if !send.isHittable { composer.tap() }
         waitForActionable(send)
         send.tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Selected model: go:model-a")).firstMatch.waitForExistence(timeout: 12))
+        let reply = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Selected model: go:model-b")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 12), "Expected the explicit model override to reach the mock gateway")
         let input = app.descendants(matching: .any)["composer.message"].firstMatch
         tap(input)
         tap(button(app, "执行权限", "Execution Permissions"))
@@ -215,7 +223,8 @@ final class VisualReviewTests: XCTestCase {
         let app = openFixture()
         XCTAssertGreaterThan(app.frame.width, app.frame.height, "Run on a landscape iPad")
         let row = app.buttons["thread.test-web-thread"]
-        tap(row)
+        waitForActionable(row, timeout: 50, diagnostic: "ipad-connection-failure")
+        row.tap()
         let composer = verifyConversation(app)
         XCTAssertTrue(row.isHittable, "The selected thread must stay visible beside its conversation")
         XCTAssertLessThanOrEqual(row.frame.maxX, composer.frame.minX, "History must not overlap chat")
@@ -259,11 +268,13 @@ final class VisualReviewTests: XCTestCase {
     }
 
     @MainActor
-    private func waitForActionable(_ element: XCUIElement) {
+    private func waitForActionable(_ element: XCUIElement, timeout: TimeInterval = 15, diagnostic: String? = nil) {
         let ready = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
             object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, "Missing actionable element: \(element)")
+        let result = XCTWaiter.wait(for: [ready], timeout: timeout)
+        if result != .completed, let diagnostic { capture(diagnostic) }
+        XCTAssertEqual(result, .completed, "Missing actionable element: \(element)")
     }
 
     @MainActor

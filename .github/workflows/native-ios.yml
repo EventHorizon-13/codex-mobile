@@ -116,12 +116,13 @@ jobs:
           bash ios/prepare-previews.sh
       - name: Verify Web-first launch and session after restart
         run: bash ios/UITests/visual-review.sh web
-      - name: Save the named Web fixture screenshot
+      - name: Save named Web and enrollment fixture screenshots
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: CodexMobile-web-review
-          path: ${{ runner.temp }}/codex-visual/iphone-web-drawer.png
-          if-no-files-found: error
+          path: ${{ runner.temp }}/codex-visual/*.png
+          if-no-files-found: warn
           retention-days: 7
 
   unsigned-ipa:

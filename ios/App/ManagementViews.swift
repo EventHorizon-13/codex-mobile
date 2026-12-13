@@ -94,8 +94,9 @@ struct ServerManagementView: View {
     }
 }
 
-private struct ServerEditor: View {
+struct ServerEditor: View {
     let editing: ServerProfile?
+    var initialAddress: String = ""
     let onSave: (String, String, String) throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -145,7 +146,7 @@ private struct ServerEditor: View {
             }
             .onAppear {
                 name = editing?.name ?? ""
-                address = editing?.address ?? ""
+                address = editing?.address ?? initialAddress
             }
         }
     }

@@ -11,6 +11,9 @@ struct WebLaunchView: View {
     @AppStorage("useNativeWorkspace") private var native = false
     @AppStorage("lastCodexServer") private var lastNativeServer = ""
     @State private var askedForNativeInThisLaunch = false
+    @State private var preferHostedSetup = false
+    @State private var pairing: NativePairingRequest?
+    @State private var pairingAfterDismiss: NativePairingRequest?
     @StateObject private var web = WebLaunchSession()
     @State private var menu = false
     @State private var address = false
@@ -29,14 +32,14 @@ struct WebLaunchView: View {
             } else if let site = web.site {
                 website(site)
             } else {
-                WebAddressView(current: nil, open: open, native: selectNative)
+                WebAddressView(current: nil, preferNative: !preferHostedSetup, open: open, native: beginNativeConnection)
             }
         }
         .sheet(isPresented: $address, onDismiss: confirmChange) {
             NavigationStack {
-                WebAddressView(current: web.site?.origin, open: open, native: {
+                WebAddressView(current: web.site?.origin, open: open, native: { endpoint in
+                    pairingAfterDismiss = NativePairingRequest(endpoint: endpoint)
                     address = false
-                    selectNative()
                 })
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { address = false } }
@@ -45,13 +48,26 @@ struct WebLaunchView: View {
         }
         .sheet(item: $suggestion, onDismiss: confirmChange) { link in
             NavigationStack {
-                WebAddressView(current: link.origin, open: open, native: {
+                WebAddressView(current: link.origin, open: open, native: { endpoint in
+                    pairingAfterDismiss = NativePairingRequest(endpoint: endpoint)
                     suggestion = nil
-                    selectNative()
                 })
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { suggestion = nil } }
                 }
+            }
+        }
+        .sheet(item: $pairing) { request in
+            ServerEditor(editing: nil, initialAddress: request.endpoint?.absoluteString ?? "") { name, endpoint, token in
+                // The owner submits a native enrollment credential for a
+                // specific endpoint. Do not export browser cookies or secrets.
+                let profile = try model.saveServer(name: name, address: endpoint, token: token, editing: nil)
+                showNative(profile)
+            }
+        }
+        .onChange(of: model.state) { state in
+            if state == .ready, showingNative, !VisualFixture.enabled, let id = model.server?.id {
+                lastNativeServer = id.uuidString
             }
         }
         .onChange(of: native) { native in
@@ -80,19 +96,47 @@ struct WebLaunchView: View {
         }
     }
 
-    private func selectNative() {
+    private struct NativePairingRequest: Identifiable {
+        let id = UUID()
+        let endpoint: URL?
+    }
+
+    private func beginNativeConnection(_ endpoint: URL?) {
+        let matches = model.servers.filter { profile in
+            guard !profile.isRetiredAccount else { return false }
+            if let endpoint {
+                return WebLaunchOrigin.parse(profile.address) == endpoint
+            }
+            return profile.id.uuidString == lastNativeServer
+        }
+        let remembered = matches.first { $0.id.uuidString == lastNativeServer }
+        if let existing = remembered ?? (matches.count == 1 ? matches.first : nil) {
+            showNative(existing)
+        } else {
+            pairing = NativePairingRequest(endpoint: endpoint)
+        }
+    }
+
+    private func showNative(_ profile: ServerProfile) {
         askedForNativeInThisLaunch = true
         native = true
+        if model.server?.id != profile.id || model.state == .offline { model.switchServer(profile) }
     }
 
     private func selectWeb() {
+        preferHostedSetup = true
         askedForNativeInThisLaunch = false
         native = false
     }
 
     private func confirmChange() {
-        replacement = afterDismiss
-        afterDismiss = nil
+        if let next = pairingAfterDismiss {
+            pairingAfterDismiss = nil
+            beginNativeConnection(next.endpoint)
+        } else {
+            replacement = afterDismiss
+            afterDismiss = nil
+        }
     }
 
     private func open(_ url: URL) {
@@ -133,7 +177,7 @@ struct WebLaunchView: View {
         .confirmationDialog(site.origin.absoluteString, isPresented: $menu, titleVisibility: .visible) {
             Button("Reload Website") { web.open(site.origin) }
             Button("Change Website") { address = true }
-            Button("Use Native Mode", action: selectNative)
+            Button("Use Native Mode") { beginNativeConnection(site.origin) }
             Button("Forget Website", role: .destructive) { forget = true }
             Button("Cancel", role: .cancel) {}
         }
