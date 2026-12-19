@@ -2,7 +2,7 @@ import Foundation
 
 /// A bounded, lossless lexical presentation layer. It never executes source text.
 public enum SourcePresentation {
-    public enum Kind: String, Sendable { case plain, keyword, string, number, comment }
+    public enum Kind: String, Sendable { case plain, keyword, string, number, comment, type }
     public struct Token: Equatable, Sendable {
         public let text: String
         public let kind: Kind
@@ -29,7 +29,9 @@ public enum SourcePresentation {
             if match.range(withName: "comment").location != NSNotFound { kind = .comment }
             else if match.range(withName: "string").location != NSNotFound { kind = .string }
             else if match.range(withName: "number").location != NSNotFound { kind = .number }
-            else { kind = words.contains(text) ? .keyword : .plain }
+            else if words.contains(text) { kind = .keyword }
+            else if let first = text.first, first.isUppercase { kind = .type }
+            else { kind = .plain }
             result.append(Token(text, kind))
             end = range.upperBound
         }

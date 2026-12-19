@@ -22,15 +22,14 @@ final class WebConversationTests: XCTestCase {
         let save = app.buttons["Save"]
         save.tap()
         XCTAssertTrue(waitForGone(save), app.debugDescription)
-        app.buttons["server.done"].tap()
+        let serverBack = app.buttons["Back"]
+        XCTAssertTrue(serverBack.waitForExistence(timeout: 5), app.debugDescription)
+        serverBack.tap()
 
         let history = app.buttons["chat.history"].firstMatch
         XCTAssertTrue(history.waitForExistence(timeout: 10))
         XCTAssertTrue(history.isHittable, app.debugDescription)
         history.tap()
-        let closeHistory = app.buttons["Close History"]
-        XCTAssertTrue(closeHistory.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertLessThan(closeHistory.frame.maxX, app.frame.maxX - 8)
         let thread = app.buttons["thread.test-web-thread"]
         XCTAssertTrue(thread.waitForExistence(timeout: 15), app.debugDescription)
         capture("01-history-drawer")
@@ -84,14 +83,16 @@ final class WebConversationTests: XCTestCase {
         XCTAssertTrue(theme.waitForExistence(timeout: 5))
         theme.tap()
         app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "theme.dark", "Dark")).firstMatch.tap()
-        app.buttons["Done"].tap()
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.buttons["settings.theme"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Back"].tap()
 
         XCTAssertTrue(app.staticTexts["Selected model: go:model-b"].waitForExistence(timeout: 5))
         capture("05-dark-conversation")
         history.tap()
-        XCTAssertTrue(closeHistory.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["thread.test-web-thread"].waitForExistence(timeout: 5), app.debugDescription)
         capture("06-dark-history")
-        closeHistory.tap()
+        app.buttons["drawer.codex"].tap()
         composer.tap()
         XCTAssertTrue(app.buttons["Dictate Message"].isHittable)
         capture("07-dark-expanded-composer")

@@ -100,13 +100,14 @@ extension ProtocolTests {
 
 extension ProtocolTests {
     func testSourceHighlightPreservesUnicodeAndDoesNotColorKeywordsInsideStrings() {
-        let source = "let 名称 = \"return\" // comment\n42"
+        let source = "struct SessionSummary { let 名称 = \"return\" // comment\n42"
         let tokens = SourcePresentation.tokens(source, language: "swift")
         XCTAssertEqual(tokens.map(\.text).joined(), source)
         XCTAssertTrue(tokens.contains(.init("let", .keyword)))
         XCTAssertTrue(tokens.contains(.init("\"return\"", .string)))
         XCTAssertTrue(tokens.contains(.init("// comment", .comment)))
         XCTAssertTrue(tokens.contains(.init("42", .number)))
+        XCTAssertTrue(tokens.contains(.init("SessionSummary", .type)))
         XCTAssertEqual(SourcePresentation.tokens(source, language: "unknown"), [.init(source, .plain)])
     }
 

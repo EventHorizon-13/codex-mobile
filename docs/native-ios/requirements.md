@@ -124,3 +124,13 @@ under a different provider. Synthetic traffic proves routing only; do not
 claim that a real account, subscription, or model is available from that test.
 References: [Codex App Server](https://learn.chatgpt.com/docs/app-server),
 [OpenCode Go](https://opencode.ai/docs/go/).
+
+## 0.5.6 截图主题重构
+
+- 手机端改为覆盖全宽的主题抽屉：纯黑/主题背景叠加左侧渐变，主导航为 Home、Dot（进入项目/工作区）、Codex、图像、更多；置顶与聊天列表保持单行 18pt 排版，底部保留蓝色 New 胶囊及搜索/设置胶囊。历史筛选、主机加载/错误/空状态、本地消息搜索、分批历史同步、隐藏与永久删除等新能力保留在抽屉内。
+- 对话页重做顶部与首页：左上为两行菜单玻璃按钮，右侧为 waveform 与 car 胶囊，已打开会话居中显示标题菜单；首页显示时段问候和 “How can I help you?”，连接/重连状态由底部控件承载。
+- 底部控制条按截图拆为模型控制行和输入区：左侧 bolt 打开推理强度滑轨，中间显示推理强度与模型名称，右侧刷新模型；滑轨为 86pt 胶囊轨道、蓝色激活块、白色 54pt 滑块与刻度点。输入区继续保留附件（相机/照片/文件）、队列、提示词库、权限、上下文用量、听写、停止/发送与附件预览。
+- 设置页重做为黑色分组卡片：服务器状态与延迟点阵图、Server Details（含 Bridge Server Management）、Appearance、Sessions、Voice、Notifications、Controls & Shortcuts、About、Send Feedback、Privacy Policy，并增加设备认证、缓存上限和清理本机缓存。
+- Appearance 与 Themes 页提供 System / Light / Dark、Custom Accent、Conversation Background、Compact 和主题文件导入导出；Themes 提供 System、OpenCode、Tokyo Night、Catppuccin、Dracula、Rosé Pine 六套实际生效的明暗色板与代码高亮预览。
+- 保留原有 Web 优先入口、Bridge 配对、供应商路由、会话与模型分页、流式消息、命令/文件审批、队列与本地历史、附件、听写、朗读、LaTeX/Mermaid/HTML 离线预览、文件/Git 查看，以及驾驶模式与图像入口。
+- 验证范围：在 OES（Linux）完成源码级静态检查与本地化键检查；当前主机无 Swift/Xcode，真实编译与 unsigned IPA 以 macOS GitHub Actions `unsigned-ipa` 结果为准，未在本地执行 `swift test`、模拟器 UI 测试或真机签名构建。

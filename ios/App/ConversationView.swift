@@ -1,23 +1,26 @@
 import CodexProtocol
 import SwiftUI
+import UIKit
 
 struct ConversationView: View {
     @ObservedObject var model: WorkspaceModel
-    let openServers: () -> Void
+    let openDrawer: () -> Void
     let openModels: () -> Void
+    let openServers: () -> Void
+    let openCarMode: () -> Void
+    let openWorkspace: () -> Void
     let openProjects: () -> Void
     let openSkills: () -> Void
     let returnToWeb: () -> Void
     let readAloud: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.chatBackground) private var chatBackground
-    private var palette: ChatPalette { ChatPalette(scheme: scheme) }
-    @AppStorage("accent") private var accent = "blue"
+    @Environment(\.appTheme) private var theme
+    @Environment(\.verticalSizeClass) private var heightClass
     @AppStorage("compact") private var compact = false
+    @AppStorage("voiceAutoRead") private var voiceAutoRead = false
+    @AppStorage("notifyApprovals") private var notifyApprovals = false
     @FocusState private var composing: Bool
     @Environment(\.scenePhase) private var scene
-    @Environment(\.layoutDirection) private var direction
     @State private var attachmentSource: WorkspaceAttachmentSource?
     @State private var dictationDraft = ""
     @State private var dictationSession = UUID()
@@ -28,72 +31,29 @@ struct ConversationView: View {
     @State private var showsTemplates = false
     @State private var exportURL: URL?
     @State private var exporting = false
-    @Environment(\.verticalSizeClass) private var heightClass
-    @Environment(\.dynamicTypeSize) private var typeSize
     @StateObject private var dictation = ChatDictation()
     @State private var showsEffort = false
-    @GestureState private var dragEffort: Int? = nil
     @State private var showsPermissions = false
     @State private var showsUsage = false
+    @State private var isRefreshingModels = false
+    @State private var lastAutoReadID: String?
+
+    private var showsHome: Bool {
+        model.selected == nil && model.items.isEmpty && !model.loadingThread
+    }
 
     var body: some View {
         Group {
-            if model.selected == nil && model.state != .ready {
-                if model.state == .offline {
-                    connectionWelcome
-                } else {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        if let notice = model.notification {
-                            Text(notice).foregroundStyle(.secondary)
-                        } else {
-                            Text("Connecting…").foregroundStyle(.secondary)
-                        }
-                        Button(action: returnToWeb) {
-                            Label("Back to Web", systemImage: "safari").frame(minHeight: 44)
-                        }
-                    }
-                    .padding(24)
-                    .multilineTextAlignment(.center)
-                }
+            if showsHome {
+                homeCanvas
             } else {
-                Group {
-                    if model.items.isEmpty, model.selected == nil, !model.loadingThread, model.state == .ready {
-                        emptyConversation
-                    } else {
-                        transcript
-                    }
-                }
-                    .chatBar(edge: .bottom) {
-                        VStack(spacing: 8) {
-                            if let notice = model.notification { noticeBar(notice) }
-                            if !model.approvals.isEmpty { approvalMenu }
-                            if !model.queuedMessages.isEmpty { queueButton }
-                            if exporting { ProgressView("Preparing Export…").font(.footnote) }
-                            if model.selected?.readOnly == true {
-                                HStack {
-                                    Label("Read-only CLI history", systemImage: "lock").font(.footnote).foregroundStyle(.secondary)
-                                    Menu {
-                                        Button("Markdown") { exportHistory(json: false) }
-                                        Button("JSON") { exportHistory(json: true) }
-                                    } label: { Label("Export Conversation", systemImage: "square.and.arrow.up") }
-                                    .disabled(exporting || model.loadingThread || model.state != .ready || model.selected == nil)
-                                }
-                                .frame(minHeight: 44)
-                            } else {
-                                composer
-                            }
-                        }
-                        .frame(maxWidth: ChatStyle.readableWidth)
-                        .padding(.horizontal, expandedComposer ? 12 : 20)
-                        .padding(.bottom, composing ? 10 : 8)
-                    }
+                transcript
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            (chatBackground ?? palette.canvas).ignoresSafeArea()
-        }
+        .background(theme.background.ignoresSafeArea())
+        .chatBar(edge: .top) { topBar }
+        .chatBar(edge: .bottom) { bottomDock }
         .onChange(of: model.server?.id) { _ in
             showsTemplates = false
             showsQueue = false
@@ -104,6 +64,7 @@ struct ConversationView: View {
             resetComposerControls()
             showsQueue = false
             clearExport()
+            lastAutoReadID = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty })?.id
         }
         .onChange(of: composing) { focused in
             if !focused { cancelDictation(); showsEffort = false }
@@ -123,6 +84,20 @@ struct ConversationView: View {
         }
         .onChange(of: model.state) { state in
             if state != .ready { resetComposerControls(); approval = nil }
+        }
+        .onChange(of: model.items) { items in
+            guard let last = items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) else { return }
+            if lastAutoReadID == nil {
+                lastAutoReadID = last.id
+            } else if voiceAutoRead, !model.running, last.id != lastAutoReadID {
+                lastAutoReadID = last.id
+                readAloud(last.text)
+            }
+        }
+        .onChange(of: model.approvals) { approvals in
+            if notifyApprovals, !approvals.isEmpty {
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            }
         }
         .onDisappear(perform: resetComposerControls)
         .sheet(item: $approval) { request in approvalSheet(request) }
@@ -158,101 +133,236 @@ struct ConversationView: View {
         exportURL = nil
     }
 
-    private var connectionWelcome: some View {
-        GeometryReader { space in
-            ScrollView {
-                VStack(spacing: 18) {
-                    Spacer(minLength: 12)
-                    TerminalMark(size: heightClass == .compact ? 54 : 86)
-                    Text("Connect to Codex").font(ChatStyle.title).accessibilityAddTraits(.isHeader)
-                    if let notice = model.notification {
-                        Text(notice).foregroundStyle(.secondary).textSelection(.enabled)
-                            .accessibilityIdentifier("connection.notice")
-                    } else {
-                        Text("Connect your server to open your projects and conversations.")
-                            .font(.body).foregroundStyle(.secondary).lineSpacing(3).frame(maxWidth: 290)
-                    }
-                    Spacer(minLength: 12)
-                    Button(action: openServers) {
-                        HStack(spacing: 10) {
-                            Text("Manage Servers")
-                            Image(systemName: "arrow.right").font(.subheadline.weight(.semibold))
-                        }
-                    }
-                    .accessibilityLabel("Manage Servers")
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .tint(.accentColor)
-                    Button(action: returnToWeb) {
-                        Label("Back to Web", systemImage: "safari")
-                            .frame(minHeight: 44)
-                    }
-                    Text("Codex Mobile is an independent Codex client.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                .padding(22)
-                .frame(maxWidth: .infinity, minHeight: space.size.height)
+    private var topBar: some View {
+        ZStack {
+            if let thread = model.selected {
+                conversationMenu(thread)
             }
+            HStack(spacing: 0) {
+                Button(action: openDrawer) {
+                    TwoLineMenuIcon(color: theme.textPrimary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .modifier(ChatControlSurface(shape: Circle()))
+                .accessibilityLabel("Conversations")
+                .accessibilityIdentifier("chat.history")
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 0) {
+                    Button(action: toggleDictation) {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 21, weight: .medium))
+                            .foregroundStyle(dictation.listening ? theme.accent : theme.textPrimary)
+                            .frame(width: 49, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(dictation.listening ? "Stop Dictation" : "Voice Input")
+                    .accessibilityIdentifier("top.voice")
+
+                    Button {
+                        cancelDictation()
+                        composing = false
+                        openCarMode()
+                    } label: {
+                        CarGlyph(color: theme.textPrimary)
+                            .frame(width: 49, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Car Mode")
+                    .accessibilityIdentifier("top.car")
+                }
+                .modifier(ChatControlSurface(shape: Capsule()))
+            }
+        }
+        .frame(height: 46)
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+        .background(alignment: .top) {
+            if #unavailable(iOS 26) {
+                LinearGradient(
+                    colors: [theme.background, theme.background.opacity(0.86), theme.background.opacity(0)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func conversationMenu(_ thread: ThreadSummary) -> some View {
+        Menu {
+            if let reply = model.items.last(where: { $0.kind == "agentMessage" && !$0.text.isEmpty }) {
+                Button { readAloud(reply.text) } label: {
+                    Label("Read Latest Response Aloud", systemImage: "waveform")
+                }
+            }
+            Button { openModels() } label: {
+                Label("Choose Model", systemImage: "slider.horizontal.3")
+            }
+            Button { openProjects() } label: {
+                Label("Projects", systemImage: "folder")
+            }
+            if model.webWorkspaceForTools != nil {
+                Button { openWorkspace() } label: {
+                    Label("Files & Changes", systemImage: "folder.badge.gearshape")
+                }
+            }
+            Button { openSkills() } label: {
+                Label("MCP & Skills", systemImage: "puzzlepiece")
+            }
+            Button { openServers() } label: {
+                Label("Servers", systemImage: "server.rack")
+            }
+            if model.selected != nil {
+                Button {
+                    model.togglePin(thread)
+                } label: {
+                    Label(model.pinned.contains(thread.id) ? "Unpin" : "Pin", systemImage: "pin")
+                }
+            }
+            if !model.items.isEmpty {
+                Button {
+                    exportHistory(json: false)
+                } label: {
+                    Label("Export Loaded Messages as Markdown", systemImage: "square.and.arrow.up")
+                }
+                Button {
+                    exportHistory(json: true)
+                } label: {
+                    Label("Export Loaded Messages as JSON", systemImage: "doc.text")
+                }
+            }
+            Button(action: returnToWeb) {
+                Label("Back to Web", systemImage: "safari")
+            }
+            .accessibilityIdentifier("native.web")
+        } label: {
+            HStack(spacing: 5) {
+                Text(thread.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+            }
+            .foregroundStyle(theme.textPrimary)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: 164, minHeight: 40)
+            .modifier(ChatControlSurface(shape: Capsule()))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("chat.conversation-menu")
+    }
+
+    private var homeCanvas: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 8).frame(maxHeight: 96)
+            VStack(spacing: 10) {
+                Text(greeting)
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text("How can I help you?")
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundStyle(theme.textSecondary)
+
+                if model.state == .offline {
+                    Button(action: openServers) {
+                        Label("Manage Servers", systemImage: "server.rack")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                            .padding(.horizontal, 18)
+                            .frame(height: 46)
+                            .modifier(ChatControlSurface(shape: Capsule()))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 12)
+                    if let notice = model.notification {
+                        Text(notice)
+                            .font(.footnote)
+                            .foregroundStyle(theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("connection.notice")
+                    }
+                } else if model.state == .connecting || model.state == .reconnecting {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(model.state == .reconnecting ? "Reconnecting…" : "Connecting…")
+                            .font(.footnote)
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                    .padding(.top, 8)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 24)
+            Spacer(minLength: 16)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var greeting: LocalizedStringKey {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 5..<12: "Good morning"
+        case 12..<18: "Good afternoon"
+        default: "Good evening"
+        }
+    }
+
+    private var emptyTranscript: some View {
+        VStack(spacing: 8) {
+            Text(model.selected?.title ?? String(localized: "New Conversation"))
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(2)
+            Text("Send a message to continue.")
+                .font(.system(size: 15))
+                .foregroundStyle(theme.textSecondary)
         }
         .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, minHeight: 240)
+        .padding(.horizontal, 24)
     }
 
-    private var emptyConversation: some View {
-        VStack(spacing: 18) {
+    private var offlineDock: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "terminal")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(theme.textSecondary)
+            Text("Connect a server to start")
+                .font(.system(size: 16))
+                .foregroundStyle(theme.textSecondary)
             Spacer(minLength: 0)
-            if heightClass != .compact && !composing {
-                TerminalMark(size: 56)
+            Button(action: returnToWeb) {
+                Text("Back to Web")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(theme.accent)
+                    .frame(minHeight: 44)
             }
-            Text("What are we working on?")
-                .font(ChatStyle.title)
-                .tracking(-0.5).multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            if !composing, heightClass != .compact {
-                Button(action: openProjects) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "folder")
-                        if model.workspacePath.isEmpty {
-                            Text("Projects")
-                        } else {
-                            Text((model.workspacePath as NSString).lastPathComponent).lineLimit(1)
-                        }
-                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
-                    }
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    .frame(minHeight: 44).padding(.horizontal, 14)
-                    .background(palette.field, in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer(minLength: 0)
-            if !composing && !hasDraft && heightClass != .compact {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        starter("Explore Project", "folder", "Explain the structure of this project and where to start reading. Do not change files.")
-                        starter("Review Changes", "arrow.branch", "Review my uncommitted changes for correctness and risks. Do not change files.")
-                        Button { showsTemplates = true } label: { shortcutLabel("My Prompts", "bookmark") }
-                    }
-                    .padding(.horizontal, ChatStyle.gutter)
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, 12)
-            }
+            .buttonStyle(.plain)
         }
-        .frame(maxWidth: ChatStyle.readableWidth)
+        .padding(.horizontal, 18)
+        .frame(minHeight: 50)
+        .background(theme.surface, in: Capsule())
+        .overlay { Capsule().stroke(theme.hairline, lineWidth: 0.75) }
     }
 
-    private func starter(_ label: LocalizedStringKey, _ symbol: String, _ prompt: String.LocalizationValue) -> some View {
-        Button {
-            model.draft = String(localized: prompt)
-            composing = true
-        } label: { shortcutLabel(label, symbol) }
-    }
-
-    private func shortcutLabel(_ label: LocalizedStringKey, _ symbol: String) -> some View {
-        Label(label, systemImage: symbol)
-            .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-            .padding(.horizontal, 15).frame(minHeight: 44)
-            .overlay { Capsule().stroke(palette.hairline, lineWidth: 1) }
+    private var connectingDock: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(model.state == .reconnecting ? "Reconnecting…" : "Connecting…")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(theme.textSecondary)
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 48)
+        .frame(maxWidth: .infinity)
+        .modifier(ChatControlSurface(shape: Capsule()))
     }
 
     private func forkAction(for item: TranscriptItem) -> (() -> Void)? {
@@ -269,11 +379,7 @@ struct ConversationView: View {
                             ProgressView(model.state == .reconnecting ? "Reconnecting…" : "Loading…")
                                 .frame(maxWidth: .infinity, minHeight: 250)
                         } else {
-                            empty(symbol: "terminal", title: "What are we working on?",
-                                  message: model.workspacePath.isEmpty ? model.server?.name ?? "" : model.workspacePath) {
-                                EmptyView()
-                            }
-                            .frame(minHeight: 240)
+                            emptyTranscript
                         }
                     }
                     if let cursor = model.nextTurnCursor {
@@ -287,10 +393,10 @@ struct ConversationView: View {
                         } label: {
                             Label("Load Earlier Messages", systemImage: "clock.arrow.circlepath")
                                 .font(.footnote.weight(.medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(theme.textSecondary)
                                 .padding(.horizontal, 13)
                                 .frame(minHeight: 41)
-                                .background(palette.field, in: Capsule())
+                                .background(theme.surface, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .frame(maxWidth: .infinity)
@@ -305,7 +411,7 @@ struct ConversationView: View {
                     if model.running {
                         HStack(spacing: 9) {
                             ProgressView().controlSize(.small)
-                            Text("Working").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                            Text("Working").font(.footnote.weight(.medium)).foregroundStyle(theme.textSecondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -365,21 +471,9 @@ struct ConversationView: View {
 
     private var composer: some View {
         ChatGlassGroup(spacing: 7) {
-            VStack(spacing: 0) {
-                if showsEffort {
-                    modelSelector
-                    effortTrack
-                }
-                // Preserve focus and insertion point while adjusting effort.
-                composerField
-                    .frame(height: showsEffort ? 0 : nil)
-                    .opacity(showsEffort ? 0 : 1)
-                    .accessibilityHidden(showsEffort)
-                    .allowsHitTesting(!showsEffort)
-            }
+            composerField
         }
         .animation(reduceMotion ? nil : ChatStyle.transition, value: expandedComposer)
-        .animation(reduceMotion ? nil : ChatStyle.transition, value: showsEffort)
     }
 
     @ViewBuilder
@@ -416,114 +510,236 @@ struct ConversationView: View {
         }
     }
 
-    private var currentModelName: String {
-        let title = model.modelButtonTitle
-        return title == "Choose Model" ? String(localized: "Choose Model") : title
+    private var bottomDock: some View {
+        VStack(spacing: 8) {
+            if let notice = model.notification { noticeBar(notice) }
+            if !model.approvals.isEmpty { approvalMenu }
+            if !model.queuedMessages.isEmpty { queueButton }
+            if exporting { ProgressView("Preparing Export…").font(.footnote) }
+            if model.selected?.readOnly == true {
+                readOnlyDock
+            } else if model.state == .ready {
+                modelSelectorRow
+                ZStack(alignment: .bottom) {
+                    composer
+                        .frame(height: showsEffort ? 0 : nil)
+                        .clipped()
+                        .opacity(showsEffort ? 0 : 1)
+                        .allowsHitTesting(!showsEffort)
+                        .accessibilityHidden(showsEffort)
+                    if showsEffort {
+                        effortTrack
+                            .padding(.horizontal, 16)
+                    }
+                }
+                .frame(minHeight: showsEffort ? 86 : nil)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsEffort)
+            } else if showsHome {
+                if model.state == .connecting || model.state == .reconnecting {
+                    connectingDock
+                } else {
+                    offlineDock
+                }
+            } else {
+                connectingDock
+            }
+        }
+        .frame(maxWidth: ChatStyle.readableWidth)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
-    private var modelSelector: some View {
-        ZStack(alignment: .trailing) {
+    private var readOnlyDock: some View {
+        HStack(spacing: 10) {
+            Label("Read-only CLI history", systemImage: "lock")
+                .font(.footnote)
+                .foregroundStyle(theme.textSecondary)
+            Spacer(minLength: 0)
+            Menu {
+                Button("Markdown") { exportHistory(json: false) }
+                Button("JSON") { exportHistory(json: true) }
+            } label: {
+                Label("Export Conversation", systemImage: "square.and.arrow.up")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(theme.accent)
+                    .frame(minHeight: 44)
+            }
+            .disabled(exporting || model.loadingThread || model.state != .ready || model.selected == nil)
+        }
+        .frame(minHeight: 44)
+    }
+
+    private var modelSelectorRow: some View {
+        HStack(spacing: 4) {
+            Button(action: toggleEffort) {
+                Image(systemName: "bolt")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(showsEffort ? theme.accent : theme.textPrimary)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Adjust Reasoning Effort")
+            .accessibilityIdentifier("composer.effort")
+
             Button {
                 showsEffort = false
                 openModels()
             } label: {
-                HStack(spacing: 5) {
-                    Text(currentModelName).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                    if let level = effortTitle {
-                        Text(reasoningLabel(level)).foregroundStyle(.secondary).lineLimit(1)
+                VStack(spacing: 1) {
+                    Text(effortTitle)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                    HStack(spacing: 6) {
+                        Text(model.modelButtonTitle)
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.textSecondary)
                     }
-                    Image(systemName: "chevron.right").font(.callout.weight(.semibold))
-                        .foregroundStyle(.secondary)
                 }
-                .font(.title3)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .padding(.horizontal, ChatStyle.control)
+            .buttonStyle(.plain)
             .accessibilityLabel("Choose Model")
-            .accessibilityValue(currentModelName)
+            .accessibilityValue(model.modelButtonTitle)
             .accessibilityIdentifier("composer.models")
-            Button { showsEffort = false; composing = true } label: {
-                Image(systemName: "xmark").font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+
+            if showsEffort {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        showsEffort = false
+                    }
+                    composing = true
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(theme.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .modifier(ChatControlSurface(shape: Circle()))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Return to Message")
+            } else if isRefreshingModels {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 44, height: 44)
+            } else {
+                Button {
+                    Task { await refreshModels() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(theme.textPrimary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Refresh Models")
             }
-            .accessibilityLabel("Return to Message")
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 2)
     }
 
-    private var effortTitle: String? {
-        let levels = model.supportedReasoningEfforts
-        guard !levels.isEmpty else { return nil }
-        return levels[selectedLevel(levels)]
-    }
-
-    private func selectedLevel(_ levels: [String]) -> Int {
-        if let dragEffort, levels.indices.contains(dragEffort) { return dragEffort }
-        return levels.firstIndex(of: model.displayedReasoningEffort ?? "") ?? 0
+    private var effortTitle: LocalizedStringKey {
+        if let effort = model.displayedReasoningEffort {
+            return reasoningLabel(effort)
+        }
+        return "Default"
     }
 
     private var effortTrack: some View {
-        let levels = model.supportedReasoningEfforts
-        let index = selectedLevel(levels)
-        return GeometryReader { bounds in
-            let step = bounds.size.width / CGFloat(max(levels.count, 1))
-            let diameter = max(5, min(44, step))
+        let efforts = model.supportedReasoningEfforts.isEmpty ? ["default"] : model.supportedReasoningEfforts
+        let selectedIndex = max(0, efforts.firstIndex(of: model.displayedReasoningEffort ?? "") ?? 0)
+        return GeometryReader { geometry in
+            let inset: CGFloat = 12
+            let knob: CGFloat = 54
+            let trackHeight: CGFloat = 62
+            let width = max(1, geometry.size.width - inset * 2)
+            let count = max(1, efforts.count)
+            let step = width / CGFloat(count)
+            let selectedCenter = step * (CGFloat(selectedIndex) + 0.5)
+            let activeWidth = min(width, selectedCenter + knob / 2)
             ZStack(alignment: .leading) {
-                Capsule().fill(ChatTheme.tint(accent))
-                    .frame(width: (CGFloat(index) + 0.5) * step + diameter / 2, height: 46)
-                HStack(spacing: 0) {
-                    ForEach(Array(levels.enumerated()), id: \.element) { position, level in
-                        Button {
-                            model.chooseModel(model.preferredModel, effort: level)
-                        } label: {
-                            Circle()
-                                .fill(position <= index ? Color.white.opacity(0.20) : Color.secondary.opacity(0.60))
-                                .frame(width: 11, height: 11)
-                                .frame(maxWidth: .infinity, minHeight: 46)
-                                .contentShape(Rectangle())
+                RoundedRectangle(cornerRadius: 43, style: .continuous)
+                    .fill(theme.surface)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 43, style: .continuous)
+                            .stroke(theme.separator.opacity(0.85), lineWidth: 1)
+                    }
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(theme.accent)
+                        .frame(width: activeWidth, height: trackHeight)
+                        .animation(reduceMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.86), value: selectedIndex)
+                    ForEach(Array(efforts.enumerated()), id: \.offset) { index, _ in
+                        Circle()
+                            .fill(index < selectedIndex ? Color.white.opacity(0.34) : theme.textSecondary.opacity(0.45))
+                            .frame(width: 10, height: 10)
+                            .position(x: step * (CGFloat(index) + 0.5), y: trackHeight / 2)
+                    }
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: knob, height: knob)
+                        .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+                        .position(x: selectedCenter, y: trackHeight / 2)
+                        .animation(reduceMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.86), value: selectedIndex)
+                }
+                .frame(width: width, height: trackHeight)
+                .padding(inset)
+                .overlay {
+                    HStack(spacing: 0) {
+                        ForEach(Array(efforts.enumerated()), id: \.offset) { index, effort in
+                            Button {
+                                selectEffort(effort)
+                            } label: {
+                                Color.clear
+                                    .frame(maxWidth: .infinity, minHeight: trackHeight)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text(reasoningLabel(effort)))
+                            .accessibilityAddTraits(selectedIndex == index ? .isSelected : [])
+                            .accessibilityIdentifier("effort.\(effort)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(reasoningLabel(level)))
-                        .accessibilityAddTraits(position == index ? .isSelected : [])
-                        .accessibilityIdentifier("effort.\(level)")
                     }
+                    .padding(inset)
                 }
-                Circle().fill(Color.white)
-                    .frame(width: diameter - 4, height: diameter - 4)
-                    .overlay { Circle().strokeBorder(Color.black.opacity(0.09), lineWidth: 0.5) }
-                    .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
-                    .offset(x: (direction == .rightToLeft ? -1 : 1) * ((CGFloat(index) + 0.5) * step - diameter / 2 + 2))
-                    .allowsHitTesting(false)
             }
-            .frame(width: bounds.size.width, height: bounds.size.height, alignment: .leading)
-            .contentShape(Capsule())
-            .simultaneousGesture(DragGesture(minimumDistance: 4)
-                .updating($dragEffort) { drag, selection, _ in
-                    selection = effortIndex(at: drag.location.x, width: bounds.size.width, count: levels.count)
-                }
-                .onEnded { drag in
-                    let i = effortIndex(at: drag.location.x, width: bounds.size.width, count: levels.count)
-                    if levels.indices.contains(i), levels == model.supportedReasoningEfforts, !model.running {
-                        model.chooseModel(model.preferredModel, effort: levels[i])
-                    }
-                })
+            .contentShape(RoundedRectangle(cornerRadius: 43, style: .continuous))
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                let raw = (drag.location.x - inset) / max(1, width)
+                let index = min(max(Int(raw * CGFloat(count)), 0), count - 1)
+                selectEffort(efforts[index])
+            })
         }
-        .frame(height: 48)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: index)
-        .padding(11)
-        .modifier(ChatControlSurface(shape: Capsule(), interactive: false))
-        .frame(maxWidth: 344)
-        .padding(.horizontal, 12)
-        .disabled(model.running)
+        .frame(height: 86)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reasoning Effort")
     }
 
-    private func effortIndex(at x: CGFloat, width: CGFloat, count: Int) -> Int {
-        let fraction = min(1, max(0, x / max(1, width)))
-        return max(0, min(count - 1, Int((direction == .rightToLeft ? 1 - fraction : fraction) * CGFloat(count))))
+    private func selectEffort(_ effort: String) {
+        guard effort != "default", !model.running else { return }
+        if effort != model.displayedReasoningEffort {
+            model.chooseModel(model.preferredModel, effort: effort)
+        }
+    }
+
+    private func toggleEffort() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            showsEffort.toggle()
+        }
+        composing = true
+    }
+
+    private func refreshModels() async {
+        guard !isRefreshingModels else { return }
+        isRefreshingModels = true
+        defer { isRefreshingModels = false }
+        await model.refreshModels()
     }
 
     private func reasoningLabel(_ effort: String) -> LocalizedStringKey {
@@ -534,6 +750,7 @@ struct ConversationView: View {
         case "medium": "Medium"
         case "high": "High"
         case "xhigh": "Extra High"
+        case "default": "Default"
         default: LocalizedStringKey(effort.capitalized)
         }
     }
@@ -571,7 +788,8 @@ struct ConversationView: View {
             // an active IME composition, selection and dictation must survive.
             ZStack(alignment: .bottom) {
                 TextField(fieldHint, text: $model.draft, axis: .vertical)
-                    .font(.body)
+                    .font(.system(size: 17))
+                    .foregroundStyle(theme.textPrimary)
                     .multilineTextAlignment(expandedComposer ? .leading : .center)
                     .lineLimit(1...(expandedComposer ? (heightClass == .compact ? 2 : 6) : 1))
                     .focused($composing)
@@ -586,7 +804,6 @@ struct ConversationView: View {
                     .zIndex(1)
                 HStack(spacing: 0) {
                     composerActions
-                    if expandedComposer { effortButton }
                     Spacer(minLength: 0)
                     if expandedComposer {
                         if model.contextFraction != nil { usageButton }
@@ -674,7 +891,7 @@ struct ConversationView: View {
         } label: {
             Image(systemName: "shield")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(theme.scheme == .dark ? Color.yellow : Color.orange)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Execution Permissions")
@@ -691,10 +908,10 @@ struct ConversationView: View {
             showsUsage = true
         } label: {
             ZStack {
-                Circle().stroke(Color.secondary.opacity(0.58), lineWidth: 2)
+                Circle().stroke(theme.separator.opacity(0.9), lineWidth: 2)
                 if let usage = model.contextFraction {
                     Circle().trim(from: 0, to: usage)
-                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
+                        .stroke(theme.textPrimary, style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
             }
@@ -728,36 +945,6 @@ struct ConversationView: View {
         }
     }
 
-    private var effortButton: some View {
-        Button {
-            if model.supportedReasoningEfforts.isEmpty || model.running {
-                showsEffort = false
-                openModels()
-            } else {
-                composing = true
-                showsEffort.toggle()
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(currentModelName)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1).truncationMode(.middle)
-                if let effort = model.displayedReasoningEffort, !typeSize.isAccessibilitySize {
-                    Text(reasoningLabel(effort))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .lineLimit(1).layoutPriority(1)
-                }
-            }
-            .padding(.horizontal, 3)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Adjust Reasoning Effort")
-        .accessibilityValue(currentModelName)
-        .accessibilityIdentifier("composer.effort")
-        .disabled(model.state != .ready)
-    }
-
     private var dictationStatus: some View {
         HStack(spacing: 8) {
             if dictation.phase == .recording {
@@ -777,36 +964,43 @@ struct ConversationView: View {
     }
 
     private var microphoneButton: some View {
-        Button {
-            if dictation.listening {
-                if dictation.phase == .authorizing { cancelDictation() }
-                else { dictation.stop() }
-            } else {
-                composing = true
-                let id = UUID()
-                dictationSession = id
-                dictationDraft = model.draft
-                let prefix = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                Task {
-                    guard id == dictationSession else { return }
-                    await dictation.start(update: { text in
-                        guard id == dictationSession, model.draft == dictationDraft else { return }
-                        let draft = prefix.isEmpty ? text : "\(prefix) \(text)"
-                        dictationDraft = draft
-                        model.draft = draft
-                    }, failure: { reason in
-                        if id == dictationSession { model.report(RPCError(code: -1, message: reason)) }
-                    })
-                }
-            }
-        } label: {
+        Button(action: toggleDictation) {
             Image(systemName: dictation.listening ? "stop.circle.fill" : "mic")
                 .font(.system(size: 21, weight: .medium))
-                .foregroundStyle(dictation.listening ? Color.red : Color.primary)
+                .foregroundStyle(dictation.listening ? Color.red : theme.textPrimary)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(dictation.listening ? Text("Stop Dictation") : Text("Dictate Message"))
         .disabled(model.state != .ready || dictation.phase == .finishing)
+    }
+
+    private func toggleDictation() {
+        if dictation.listening {
+            if dictation.phase == .authorizing { cancelDictation() }
+            else { dictation.stop() }
+            return
+        }
+        guard dictation.phase != .finishing else { return }
+        guard model.state == .ready else {
+            openServers()
+            return
+        }
+        composing = true
+        let id = UUID()
+        dictationSession = id
+        dictationDraft = model.draft
+        let prefix = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            guard id == dictationSession else { return }
+            await dictation.start(update: { text in
+                guard id == dictationSession, model.draft == dictationDraft else { return }
+                let draft = prefix.isEmpty ? text : "\(prefix) \(text)"
+                dictationDraft = draft
+                model.draft = draft
+            }, failure: { reason in
+                if id == dictationSession { model.report(RPCError(code: -1, message: reason)) }
+            })
+        }
     }
 
     private func cancelDictation() {
@@ -827,8 +1021,8 @@ struct ConversationView: View {
         Button { Task { await model.interrupt() } } label: {
             Image(systemName: "stop.fill").font(.system(size: 14, weight: .semibold))
                 .frame(width: 34, height: 34)
-                .foregroundStyle(Color(uiColor: .systemBackground))
-                .background(Color.primary, in: Circle())
+                .foregroundStyle(theme.background)
+                .background(theme.textPrimary, in: Circle())
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Interrupt Turn")
@@ -837,7 +1031,7 @@ struct ConversationView: View {
 
     private var sendButton: some View {
         let enabled = model.state == .ready && !model.busy && !model.importingAttachment && !model.loadingThread && hasDraft
-        let fill = enabled ? ChatTheme.tint(accent) : Color(white: 0.48)
+        let fill = enabled ? theme.accent : theme.separator
         return Button {
             composing = false
             followTail = true
@@ -846,7 +1040,7 @@ struct ConversationView: View {
         } label: {
             Image(systemName: "arrow.up").font(.system(size: 17, weight: .semibold))
                 .frame(width: 34, height: 34)
-                .foregroundStyle(ChatTheme.contrastingScheme(for: fill) == .dark ? Color.white : Color.black)
+                .foregroundStyle(.white)
                 .background(fill, in: Circle())
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
@@ -937,7 +1131,7 @@ struct ConversationView: View {
                     if !request.details.isEmpty {
                         Text(request.details).font(.callout.monospaced()).textSelection(.enabled)
                             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(palette.field, in: RoundedRectangle(cornerRadius: ChatStyle.bodyRadius))
+                            .background(theme.field, in: RoundedRectangle(cornerRadius: ChatStyle.bodyRadius))
                     }
                     let change = model.affectedChange(for: request)
                     if let change {
@@ -973,27 +1167,13 @@ struct ConversationView: View {
 
     private func noticeBar(_ notice: String) -> some View {
         HStack(alignment: .top) {
-            Image(systemName: "info.circle").foregroundStyle(.secondary).padding(.top, 12)
+            Image(systemName: "info.circle").foregroundStyle(theme.textSecondary).padding(.top, 12)
             Text(notice).font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
             Button { model.dismissNotice() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
                 .accessibilityLabel("Dismiss Notice")
         }
         .padding(.leading, 12)
         .modifier(ChatControlSurface(shape: RoundedRectangle(cornerRadius: ChatStyle.bodyRadius)))
-    }
-
-    private func empty<Actions: View>(symbol: String, title: LocalizedStringKey, message: String,
-                                      @ViewBuilder actions: () -> Actions) -> some View {
-        VStack(spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 34, weight: .medium)).foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
-            actions()
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(24)
     }
 }
 

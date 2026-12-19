@@ -213,7 +213,7 @@ private final class CoordinatedRead: @unchecked Sendable {
     var value: Result<DraftAttachment, Error>?
 }
 
-private enum AttachmentReader {
+enum AttachmentReader {
     static func bytes(_ url: URL, photo: Bool) throws -> Data {
         guard url.isFileURL else { throw AttachmentIssue.invalid }
         let meta = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])

@@ -1,5 +1,7 @@
 import CodexProtocol
+import Foundation
 import SwiftUI
+import UIKit
 @preconcurrency import WebKit
 
 struct MessageRow: View {
@@ -11,22 +13,24 @@ struct MessageRow: View {
     @AppStorage("compact") private var compact = false
     @State private var copied = false
     @State private var preview: RichPreviewRequest?
-    @Environment(\.colorScheme) private var scheme
-    private var palette: ChatPalette { ChatPalette(scheme: scheme) }
+    @Environment(\.appTheme) private var theme
 
     var body: some View {
         switch item.kind {
         case "userMessage":
-            Text(item.text)
-                .font(.body)
-                .foregroundStyle(palette.userText)
-                .lineSpacing(3)
-                .textSelection(.enabled)
-                .padding(.horizontal, compact ? 13 : 16).padding(.vertical, compact ? 8 : 12)
-                .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
-                .padding(.leading, compact ? 24 : 40)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .accessibilityLabel("You: \(item.text)")
+            HStack {
+                Spacer(minLength: compact ? 28 : 44)
+                Text(item.text)
+                    .font(.system(size: 17))
+                    .foregroundStyle(theme.userText)
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, compact ? 13 : 16)
+                    .padding(.vertical, compact ? 8 : 12)
+                    .background(theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityLabel("You: \(item.text)")
         case "agentMessage":
             VStack(alignment: .leading, spacing: 3) {
                 richText(item.text)
@@ -37,7 +41,7 @@ struct MessageRow: View {
                             copied = true
                         } label: {
                             Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                                .frame(width: 40, height: 34).contentShape(Rectangle())
                         }
                         .task(id: copied) {
                             guard copied else { return }
@@ -46,12 +50,12 @@ struct MessageRow: View {
                         }
                         .accessibilityLabel("Copy Response")
                         Button { readAloud(item.text) } label: {
-                            Image(systemName: "speaker.wave.2").frame(width: 44, height: 44)
+                            Image(systemName: "speaker.wave.2").frame(width: 40, height: 34)
                                 .contentShape(Rectangle())
                         }
                         .accessibilityLabel("Read Aloud")
                         ShareLink(item: item.text) {
-                            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                            Image(systemName: "square.and.arrow.up").frame(width: 40, height: 34)
                         }
                         .accessibilityLabel("Share Response")
                         if let onFork {
@@ -61,10 +65,10 @@ struct MessageRow: View {
                             .accessibilityLabel("Fork After This Turn")
                         }
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 15))
+                    .foregroundStyle(theme.textSecondary)
                     .buttonStyle(.plain)
-                    .padding(.leading, -12)
+                    .padding(.leading, -10)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -86,7 +90,12 @@ struct MessageRow: View {
 
     private func disclosure(_ title: String, icon: String) -> some View {
         DisclosureGroup {
-            if !item.text.isEmpty { Text(item.text).font(.callout).textSelection(.enabled) }
+            if !item.text.isEmpty {
+                Text(item.text)
+                    .font(.callout)
+                    .foregroundStyle(theme.textPrimary)
+                    .textSelection(.enabled)
+            }
             if !item.details.isEmpty {
                 if item.kind == "fileChange" {
                     DiffPresentationView(patch: item.details).padding(.top, 6)
@@ -98,22 +107,29 @@ struct MessageRow: View {
             }
         } label: {
             HStack(spacing: 9) {
-                Image(systemName: icon).font(.subheadline.weight(.medium))
+                Image(systemName: icon).font(.system(size: 15, weight: .medium))
                     .frame(width: 18).accessibilityHidden(true)
-                Text(LocalizedStringKey(title)).font(.subheadline)
+                Text(LocalizedStringKey(title)).font(.system(size: 15, weight: .medium))
                     .lineLimit(1).layoutPriority(1)
                 if !item.text.isEmpty && item.kind == "commandExecution" {
-                    Text(item.text.prefix(110)).font(.footnote.monospaced())
+                    Text(item.text.prefix(110)).font(.system(size: 12, weight: .regular, design: .monospaced))
                         .lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 4)
                 if isStreaming { ProgressView().controlSize(.small) }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(theme.textSecondary)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .tint(.secondary)
+        .padding(12)
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(theme.hairline, lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
+        .tint(theme.textSecondary)
     }
 
     private func richText(_ message: String) -> some View {
@@ -124,11 +140,15 @@ struct MessageRow: View {
                 case .paragraph(let text):
                     prose(text)
                 case .heading(let level, let text):
-                    prose(text).font(level == 1 ? .title2.weight(.semibold) : .headline)
+                    prose(text).font(level == 1 ? .system(size: 22, weight: .semibold) : .system(size: 19, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
                 case .quote(let text):
-                    prose(text).foregroundStyle(.secondary).padding(.leading, 13)
-                        .overlay(alignment: .leading) { Capsule().fill(palette.hairline).frame(width: 3) }
+                    prose(text)
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(.leading, 12)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(theme.separator).frame(width: 2)
+                        }
                 case .code(let language, let text):
                     code(text, language: language)
                 case .table(let rows):
@@ -145,7 +165,7 @@ struct MessageRow: View {
                     GridRow {
                         ForEach(rows[row].indices, id: \.self) { column in
                             prose(rows[row][column])
-                                .font(row == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                                .font(row == 0 ? .system(size: 15, weight: .semibold) : .system(size: 15))
                                 .padding(.vertical, 8)
                         }
                     }
@@ -154,15 +174,29 @@ struct MessageRow: View {
             }
             .padding(.horizontal, 10)
         }
-        .background(palette.field, in: RoundedRectangle(cornerRadius: 12))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func styledInline(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        var styled = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        let codeRanges = styled.runs.compactMap { run -> Range<AttributedString.Index>? in
+            run.inlinePresentationIntent?.contains(.code) == true ? run.range : nil
+        }
+        for range in codeRanges {
+            styled[range].foregroundColor = theme.inlineCodeText
+            styled[range].font = .system(size: 16, weight: .regular, design: .monospaced)
+        }
+        return styled
     }
 
     private func prose(_ text: String) -> some View {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        let styled = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        let styled = styledInline(text)
         let formulas = ConversationMarkdown.inlineMath(text)
         return VStack(alignment: .leading, spacing: 6) {
             Text(styled)
+                .font(.system(size: 17))
+                .foregroundStyle(theme.textPrimary)
                 .lineSpacing(compact ? 3 : 5)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -175,6 +209,7 @@ struct MessageRow: View {
                 } label: {
                     Label("Preview LaTeX", systemImage: "function")
                         .font(.caption.weight(.medium))
+                        .foregroundStyle(theme.accent)
                 }
                 .buttonStyle(.borderless)
             }
@@ -182,28 +217,36 @@ struct MessageRow: View {
     }
 
     private func code(_ text: String, language: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 4) {
                 Text(language.isEmpty ? String(localized: "Plain text") : language)
-                    .font(.footnote.monospaced().weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(theme.textSecondary)
+                    .lineLimit(1)
                 Spacer()
                 if let kind = RichPreviewRequest.Kind(language: language) {
                     Button {
                         preview = RichPreviewRequest(kind: kind, sources: [text])
                     } label: {
                         Label("Preview", systemImage: "eye")
-                            .font(.caption.weight(.medium))
-                            .frame(minHeight: 42)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(theme.accent)
+                            .frame(minHeight: 34)
                     }
                     .accessibilityLabel(kind.title)
                 }
                 Button { wrapCode.toggle() } label: {
                     Image(systemName: wrapCode ? "text.alignleft" : "arrow.left.and.right")
-                        .frame(width: 44, height: 44)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 34, height: 34)
                 }
                 .accessibilityLabel(wrapCode ? "Disable Line Wrapping" : "Wrap Lines")
                 Button { UIPasteboard.general.string = text } label: {
-                    Image(systemName: "doc.on.doc").frame(width: 44, height: 44)
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 34, height: 34)
                 }
                 .accessibilityLabel("Copy Code")
             }
@@ -211,14 +254,21 @@ struct MessageRow: View {
             if wrapCode {
                 HighlightedSourceView(text: text, language: language)
             } else {
-                ScrollView(.horizontal) {
+                ScrollView(.horizontal, showsIndicators: false) {
                     HighlightedSourceView(text: text, language: language)
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 17)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.field, in: RoundedRectangle(cornerRadius: ChatStyle.bodyRadius, style: .continuous))
+        .background(theme.codeBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(theme.hairline, lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
         .buttonStyle(.plain)
     }
 }
@@ -227,6 +277,7 @@ struct MessageRow: View {
 struct UnifiedDiffView: View {
     let patch: String
     @State private var limit = 100
+    @Environment(\.appTheme) private var theme
 
     var body: some View {
         let lines = patch.split(separator: "\n", omittingEmptySubsequences: false)
@@ -234,6 +285,7 @@ struct UnifiedDiffView: View {
             ForEach(Array(lines.prefix(limit).enumerated()), id: \.offset) { line in
                 Text(String(line.element))
                     .font(.caption.monospaced())
+                    .foregroundStyle(theme.codeText)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 6)
@@ -242,19 +294,21 @@ struct UnifiedDiffView: View {
             }
             if lines.count > limit {
                 Button("Show More Changes") { limit += 100 }
+                    .foregroundStyle(theme.accent)
                     .padding(8)
             }
         }
+        .background(theme.codeBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Unified Diff")
     }
 
     private func background(for line: Substring) -> Color {
         if line.hasPrefix("+++") || line.hasPrefix("---") || line.hasPrefix("@@") {
-            return Color(uiColor: .tertiarySystemFill)
+            return theme.field.opacity(0.7)
         }
-        if line.hasPrefix("+") { return .green.opacity(0.16) }
-        if line.hasPrefix("-") { return .red.opacity(0.16) }
+        if line.hasPrefix("+") { return theme.codeString.opacity(0.18) }
+        if line.hasPrefix("-") { return theme.destructive.opacity(0.18) }
         return .clear
     }
 }
@@ -267,13 +321,15 @@ struct HighlightedSourceView: View {
     @State private var highlighted: AttributedString?
     @State private var renderedText = ""
     @State private var renderedLanguage = ""
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.appTheme) private var theme
 
     var body: some View {
         Text(renderedText == text && renderedLanguage == language ? (highlighted ?? AttributedString(text)) : AttributedString(text))
-            .font(.callout.monospaced())
+            .font(.system(size: 15, weight: .regular, design: .monospaced))
+            .foregroundStyle(theme.codeText)
+            .lineSpacing(3)
             .textSelection(.enabled)
-            .task(id: RenderKey(text: text, language: language, dark: scheme == .dark)) {
+            .task(id: RenderKey(text: text, language: language, preset: theme.preset.rawValue, dark: theme.scheme == .dark)) {
                 let input = text
                 let lang = language
                 let tokens = await Task.detached(priority: .userInitiated) {
@@ -285,10 +341,11 @@ struct HighlightedSourceView: View {
                     var value = AttributedString(token.text)
                     switch token.kind {
                     case .plain: break
-                    case .keyword: value.foregroundColor = scheme == .dark ? .pink : .purple
-                    case .string: value.foregroundColor = scheme == .dark ? .mint : Color(red: 0.08, green: 0.38, blue: 0.23)
-                    case .number: value.foregroundColor = scheme == .dark ? .cyan : .blue
-                    case .comment: value.foregroundColor = .secondary
+                    case .keyword: value.foregroundColor = theme.codeKeyword
+                    case .type: value.foregroundColor = theme.codeType
+                    case .string: value.foregroundColor = theme.codeString
+                    case .number: value.foregroundColor = theme.codeNumber
+                    case .comment: value.foregroundColor = theme.codeComment
                     }
                     output += value
                 }
@@ -301,6 +358,7 @@ struct HighlightedSourceView: View {
     private struct RenderKey: Equatable {
         let text: String
         let language: String
+        let preset: String
         let dark: Bool
     }
 }
@@ -309,20 +367,25 @@ private struct TerminalLogView: View {
     let text: String
     @State private var lineLimit = 200
     @State private var styled = AttributedString()
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.appTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(styled).font(.footnote.monospaced()).textSelection(.enabled)
+            Text(styled)
+                .font(.system(size: 13, weight: .regular, design: .monospaced))
+                .foregroundStyle(theme.codeText)
+                .textSelection(.enabled)
             HStack {
                 if text.split(separator: "\n", maxSplits: lineLimit, omittingEmptySubsequences: false).count > lineLimit {
                     Button("Show More Output") { lineLimit += 200 }
                 }
                 Spacer()
                 Button("Copy Output") { UIPasteboard.general.string = text }
-            }.font(.caption)
+            }
+            .font(.caption)
+            .foregroundStyle(theme.accent)
         }
-        .task(id: LogKey(text: text, limit: lineLimit, dark: scheme == .dark)) {
+        .task(id: LogKey(text: text, limit: lineLimit, preset: theme.preset.rawValue, dark: theme.scheme == .dark)) {
             let input = text
             let limit = lineLimit
             let spans = await Task.detached(priority: .utility) {
@@ -344,11 +407,13 @@ private struct TerminalLogView: View {
     private struct LogKey: Equatable {
         let text: String
         let limit: Int
+        let preset: String
         let dark: Bool
     }
 
     private func terminalColor(_ index: Int) -> Color {
-        let colors: [Color] = [.primary, .red, .green, .orange, .blue, .purple, .teal, .primary]
+        let colors: [Color] = [theme.codeText, theme.destructive, theme.codeString, theme.codeNumber,
+                               theme.codeType, theme.codeKeyword, theme.secondaryAccent, theme.codeText]
         return colors[index % colors.count]
     }
 }
@@ -358,6 +423,7 @@ struct DiffPresentationView: View {
     @State private var split = false
     @State private var limit = 100
     @State private var rows: [SplitDiff.Row] = []
+    @Environment(\.appTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -369,22 +435,30 @@ struct DiffPresentationView: View {
                 HStack {
                     Text("Before").frame(maxWidth: .infinity)
                     Text("After").frame(maxWidth: .infinity)
-                }.font(.caption.weight(.semibold))
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(theme.textSecondary)
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(rows.prefix(limit).enumerated()), id: \.offset) { entry in
                         switch entry.element {
                         case .metadata(let text):
-                            Text(text).font(.caption.monospaced())
+                            Text(text)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(theme.codeText)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(4).background(Color(uiColor: .tertiarySystemFill))
+                                .padding(4)
+                                .background(theme.field.opacity(0.7))
                         case .lines(let old, let new, let changed):
                             HStack(alignment: .top, spacing: 1) {
-                                cell(old, changed: changed, color: .red)
-                                cell(new, changed: changed, color: .green)
+                                cell(old, changed: changed, color: theme.destructive)
+                                cell(new, changed: changed, color: theme.codeString)
                             }
                         }
                     }
-                    if rows.count > limit { Button("Show More Changes") { limit += 100 } }
+                    if rows.count > limit {
+                        Button("Show More Changes") { limit += 100 }
+                            .foregroundStyle(theme.accent)
+                    }
                 }
             } else { UnifiedDiffView(patch: patch) }
         }
@@ -398,6 +472,7 @@ struct DiffPresentationView: View {
 
     private func cell(_ text: String?, changed: Bool, color: Color) -> some View {
         Text(text ?? "").font(.caption.monospaced()).textSelection(.enabled)
+            .foregroundStyle(theme.codeText)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(4)
             .background(changed && text != nil ? color.opacity(0.15) : .clear)
@@ -433,7 +508,7 @@ private struct RichPreviewRequest: Identifiable {
 private struct RichPreviewSheet: View {
     let request: RichPreviewRequest
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.appTheme) private var theme
     @State private var showSource = false
 
     var body: some View {
@@ -443,17 +518,22 @@ private struct RichPreviewSheet: View {
                     ScrollView {
                         if !request.fitsLimit {
                             Text("Preview exceeds the safe rendering size limit.")
-                                .font(.caption).foregroundStyle(.secondary).padding()
+                                .font(.caption)
+                                .foregroundStyle(theme.textSecondary)
+                                .padding()
                         }
                         Text(request.sources.joined(separator: "\n\n"))
-                            .font(.callout.monospaced()).textSelection(.enabled)
+                            .font(.callout.monospaced())
+                            .foregroundStyle(theme.codeText)
+                            .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading).padding()
                     }
                 } else {
-                    OfflinePreview(request: request, dark: scheme == .dark)
-                        .id(scheme)
+                    OfflinePreview(request: request, dark: theme.scheme == .dark)
+                        .id("\(theme.preset.rawValue)-\(theme.scheme == .dark)")
                 }
             }
+            .background(theme.background.ignoresSafeArea())
             .navigationTitle(request.kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

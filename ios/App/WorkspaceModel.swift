@@ -41,6 +41,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var contextFraction: Double?
     @Published private(set) var contextUsedTokens: Int64?
     @Published private(set) var contextWindowTokens: Int64?
+    @Published private(set) var latencyMs: Int?
+    @Published private(set) var latencyHistory: [Int] = []
     @Published private(set) var pinned: Set<String> = []
     @Published private(set) var availableModels: [JSONValue] = []
     @Published private(set) var gatewayWorkspaces: [String] = []
@@ -234,6 +236,8 @@ final class WorkspaceModel: ObservableObject {
         archived = false
         sendingQueueID = nil
         restoringDraft = true
+        latencyMs = nil
+        latencyHistory = []
         selection = UUID()
         selected = nil
         resumedThread = nil
@@ -813,11 +817,24 @@ final class WorkspaceModel: ObservableObject {
     func rpc(_ method: String, _ params: [String: JSONValue] = [:]) async throws -> JSONValue {
         guard state == .ready else { throw AppServerConnection.Failure.disconnected }
         let current = epoch
+        let started = Date()
         let result: JSONValue
         if usesWebGateway { result = try await webRPC(method, params) }
         else { result = try await connection.call(method, params) }
         guard current == epoch else { throw ConnectionChanged() }
+        if ["model/list", "thread/list", "history/list", "thread/read", "thread/turns/list"].contains(method) {
+            recordLatency(Date().timeIntervalSince(started) * 1000)
+        }
         return result
+    }
+
+    private func recordLatency(_ milliseconds: Double) {
+        let bounded = Int(max(1, min(milliseconds.rounded(), 9_999)))
+        latencyMs = bounded
+        latencyHistory.append(bounded)
+        if latencyHistory.count > 48 {
+            latencyHistory.removeFirst(latencyHistory.count - 48)
+        }
     }
 
     func report(_ error: any Error) {
@@ -944,6 +961,8 @@ final class WorkspaceModel: ObservableObject {
         queueReady = false
         queuedAfterTurn = nil
         stopHistorySync()
+        latencyMs = nil
+        latencyHistory = []
         state = .reconnecting
         report(error)
         scheduleReconnect()

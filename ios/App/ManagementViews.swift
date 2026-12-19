@@ -1,96 +1,161 @@
 import CodexProtocol
+import Foundation
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-struct ServerManagementView: View {
+// MARK: - Servers
+
+struct ServerDetailsView: View {
     @ObservedObject var model: WorkspaceModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var editing: ServerProfile?
     @State private var showEditor = false
     @State private var remove: ServerProfile?
     @State private var error: String?
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let error { Text(error).foregroundStyle(.secondary) }
-                if model.servers.isEmpty {
-                    VStack(spacing: 13) {
-                        WorkspaceBadge(symbol: "server.rack")
-                        Text("Connect to Codex").font(ChatStyle.heading)
-                        Text("Use your owner token for the Bridge or pair with your existing HTTPS web gateway.")
-                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Servers", onBack: { dismiss() })
+            ScrollView {
+                VStack(spacing: 14) {
+                    ServerStatusCard(model: model)
+                        .padding(.horizontal, 16)
+
+                    if let error {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(theme.destructive)
+                            .padding(.horizontal, 24)
                     }
-                    .padding(.vertical, 16).frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
-                }
-                ForEach(model.servers) { profile in
-                    Button {
-                        model.switchServer(profile)
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 12) {
-                            WorkspaceBadge(symbol: profile.isWebGateway ? "globe" : "server.rack")
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(profile.name).fontWeight(.medium).foregroundStyle(.primary)
-                                Text(profile.address).font(.caption).foregroundStyle(.secondary)
-                                    .lineLimit(1).truncationMode(.middle)
-                            }
-                            Spacer(minLength: 2)
-                            if profile.id == model.server?.id {
-                                StatusDot(connected: model.state == .ready)
-                                Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.primary)
+
+                    AppSettingsCard {
+                        if model.servers.isEmpty {
+                            Text("No servers yet")
+                                .font(.system(size: 16))
+                                .foregroundStyle(theme.textSecondary)
+                                .frame(maxWidth: .infinity, minHeight: 56)
+                        } else {
+                            ForEach(Array(model.servers.enumerated()), id: \.offset) { index, profile in
+                                serverRow(profile)
+                                if index < model.servers.count - 1 { AppCardDivider() }
                             }
                         }
                         .padding(.vertical, 6).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(profile.id == model.server?.id ? .isSelected : [])
-                    .swipeActions {
-                        Button("Remove", role: .destructive) { remove = profile }
-                        Button("Edit") { editing = profile; showEditor = true }.tint(.gray)
+
+                    AppSettingsCard {
+                        Button {
+                            editing = nil
+                            showEditor = true
+                        } label: {
+                            AppSettingsRow(
+                                title: "Add Server",
+                                systemImage: "plus.circle.fill",
+                                iconColors: [appColor(0x58C4F5), appColor(0x3A8FF0)],
+                                showsChevron: false
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Add Server")
                     }
-                    .contextMenu {
-                        Button("Edit Server") { editing = profile; showEditor = true }
-                        Button("Remove Server", role: .destructive) { remove = profile }
+
+                    if let profile = model.server {
+                        AppSettingsCard {
+                            Button {
+                                model.switchServer(nil)
+                            } label: {
+                                Text("Disconnect from \(profile.name)")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(theme.destructive)
+                                    .frame(maxWidth: .infinity, minHeight: 50)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
-                Section {
-                    Button {
-                        editing = nil
-                        showEditor = true
-                    } label: { Label("Add Server", systemImage: "plus.circle.fill").frame(minHeight: 44) }
-                }
-                if let profile = model.server {
-                    Button("Disconnect from \(profile.name)") { model.switchServer(nil) }
-                }
+                .padding(.top, 10)
+                .padding(.bottom, 24)
             }
-            .navigationTitle("Servers")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("server.done")
-                }
-            }
-            .sheet(isPresented: $showEditor) {
-                ServerEditor(editing: editing) { name, address, token in
-                    let profile = try model.saveServer(name: name, address: address, token: token, editing: editing)
-                    if model.server == nil { model.switchServer(profile) }
-                }
-            }
-            .alert("Remove Server?", isPresented: Binding(
-                get: { remove != nil }, set: { if !$0 { remove = nil } }
-            )) {
-                Button("Cancel", role: .cancel) {}
-                Button("Remove", role: .destructive) {
-                    guard let remove else { return }
-                    do { try model.removeServer(remove) }
-                    catch { self.error = error.localizedDescription }
-                }
-            } message: {
-                Text("This deletes this connection, its local drafts, queued messages and token. It does not revoke server access.")
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showEditor) {
+            ServerEditor(editing: editing) { name, address, token in
+                let profile = try model.saveServer(name: name, address: address, token: token, editing: editing)
+                if model.server == nil { model.switchServer(profile) }
             }
         }
+        .alert("Remove Server?", isPresented: Binding(
+            get: { remove != nil }, set: { if !$0 { remove = nil } }
+        )) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove", role: .destructive) {
+                guard let remove else { return }
+                do { try model.removeServer(remove) }
+                catch { self.error = error.localizedDescription }
+            }
+        } message: {
+            Text("This removes the connection and its token from this device.")
+        }
+    }
+
+    private func serverRow(_ profile: ServerProfile) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                model.switchServer(profile)
+                dismiss()
+            } label: {
+                HStack(spacing: 14) {
+                    AppIconBadge(
+                        systemName: "server.rack",
+                        colors: [appColor(0x66D9E8), appColor(0x45B8D8)]
+                    )
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(profile.name)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+                        Text(profile.address)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(theme.textTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 4)
+                    if profile.id == model.server?.id {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(theme.accent)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                Button("Edit Server") {
+                    editing = profile
+                    showEditor = true
+                }
+                Button("Remove Server", role: .destructive) {
+                    remove = profile
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(width: 30, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Server Actions")
+        }
+        .padding(.horizontal, 15)
+        .frame(minHeight: 66)
     }
 }
 
@@ -99,6 +164,7 @@ struct ServerEditor: View {
     var initialAddress: String = ""
     let onSave: (String, String, String) throws -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var name = ""
     @State private var address = ""
     @State private var token = ""
@@ -137,12 +203,18 @@ struct ServerEditor: View {
                         }
                     }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error {
+                    Text(error).foregroundStyle(theme.destructive)
+                }
             }
+            .scrollContentBackground(.hidden)
+            .background(theme.background.ignoresSafeArea())
             .navigationTitle(editing == nil ? "Add Server" : "Edit Server")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         do { try onSave(name, address, token); dismiss() }
@@ -159,58 +231,302 @@ struct ServerEditor: View {
     }
 }
 
+struct ServerStatusCard: View {
+    @ObservedObject var model: WorkspaceModel
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            LatencySparkline(
+                values: model.latencyHistory,
+                accent: theme.sparkline,
+                connected: model.state == .ready
+            )
+            .frame(height: 66)
+            .padding(10)
+            .background(theme.inset, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(model.server?.name ?? String(localized: "No server connected"))
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(1)
+                    Text(serverSubtitle)
+                        .font(.system(size: 13, design: .monospaced))
+                        .foregroundStyle(theme.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Image(systemName: model.state == .ready ? "wifi" : "wifi.slash")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(latencyLabel)
+                        .font(.system(size: 16, weight: .regular))
+                }
+                .foregroundStyle(theme.textSecondary)
+                .fixedSize()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 18)
+        }
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    private var latencyLabel: String {
+        guard let latency = model.latencyMs else { return "— ms" }
+        return "\(latency) ms"
+    }
+
+    private var serverSubtitle: String {
+        guard let address = model.server?.address,
+              let url = URL(string: address),
+              let host = url.host else {
+            return String(localized: "Add a server in Server Details")
+        }
+        let shortHost: String
+        if host.count > 36 {
+            shortHost = String(host.prefix(15)) + "…" + String(host.suffix(15))
+        } else {
+            shortHost = host
+        }
+        let port = url.port.map { ":\($0)" } ?? ""
+        return "\(shortHost)\(port) · \(networkLabel(host))"
+    }
+
+    private func networkLabel(_ host: String) -> String {
+        let lower = host.lowercased()
+        if lower == "localhost" || lower == "127.0.0.1" || lower.hasPrefix("10.")
+            || lower.hasPrefix("192.168.") || lower.hasPrefix("172.") || lower.hasSuffix(".local") {
+            return String(localized: "Local network")
+        }
+        return String(localized: "Internet")
+    }
+}
+
+struct LatencySparkline: View {
+    let values: [Int]
+    let accent: Color
+    var connected: Bool = true
+
+    var body: some View {
+        Canvas { context, size in
+            let columns = 56
+            let rows = 8
+            let dx = size.width / CGFloat(columns)
+            let dy = size.height / CGFloat(rows)
+
+            for row in 0..<rows {
+                for column in 0..<columns {
+                    let x = (CGFloat(column) + 0.5) * dx
+                    let y = (CGFloat(row) + 0.5) * dy
+                    let rect = CGRect(x: x - 0.85, y: y - 0.85, width: 1.7, height: 1.7)
+                    context.fill(Path(ellipseIn: rect), with: .color(accent.opacity(0.16)))
+                }
+            }
+
+            guard !values.isEmpty else {
+                if connected {
+                    for column in 0..<columns {
+                        let x = (CGFloat(column) + 0.5) * dx
+                        let y = size.height * 0.72
+                        let rect = CGRect(x: x - 1.1, y: y - 1.1, width: 2.2, height: 2.2)
+                        context.fill(Path(ellipseIn: rect), with: .color(accent.opacity(0.45)))
+                    }
+                }
+                return
+            }
+
+            let repeated = (0..<columns).map { Double(values[$0 % values.count]) }
+            let maxValue = max(repeated.max() ?? 1, 1)
+            let minValue = repeated.min() ?? 0
+            let range = max(maxValue - minValue, maxValue * 0.35)
+            let baseline = size.height * 0.84
+
+            for (index, value) in repeated.enumerated() {
+                let normalized = max(0, min(1, (value - minValue) / range))
+                let heightFraction = 0.14 + 0.68 * normalized
+                let x = (CGFloat(index) + 0.5) * dx
+                let topY = size.height * (1 - CGFloat(heightFraction))
+                let steps = max(1, Int((baseline - topY) / max(dy * 0.72, 1)))
+                for step in 0...steps {
+                    let t = CGFloat(step) / CGFloat(max(1, steps))
+                    let y = baseline - (baseline - topY) * t
+                    let alpha = 0.18 + 0.68 * Double(t)
+                    let radius: CGFloat = step == steps ? 2.0 : 1.05
+                    let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+                    context.fill(Path(ellipseIn: rect), with: .color(accent.opacity(alpha)))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Projects
+
 struct ProjectView: View {
     @ObservedObject var model: WorkspaceModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var path = ""
     @AppStorage("projectPaths") private var storedPaths = "{}"
-    @Environment(\.dismiss) private var dismiss
 
-    private var saved: [String] { paths[serverID] ?? [] }
     private var serverID: String { model.server?.id.uuidString ?? "" }
+    private var saved: [String] { paths[serverID] ?? [] }
     private var paths: [String: [String]] {
         (try? JSONDecoder().decode([String: [String]].self, from: Data(storedPaths.utf8))) ?? [:]
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if serverID.isEmpty {
-                    Text("Connect a server to select a project.").foregroundStyle(.secondary)
-                } else {
-                    Section("Working Directory for New Conversations") {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Projects", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if serverID.isEmpty {
+                        AppSettingsCard {
+                            SettingsInfoRow(
+                                title: "Connect a server to select a project.",
+                                subtitle: "Your working directory is sent with new conversations.",
+                                systemImage: "server.rack",
+                                iconColors: [appColor(0x66D9E8), appColor(0x45B8D8)]
+                            )
+                        }
+                        .padding(.top, 10)
+                    } else {
+                        AppSectionTitle("Working Directory")
+                        AppSettingsCard {
+                            VStack(alignment: .leading, spacing: 12) {
+                                TextField("/path/to/project", text: $path)
+                                    .font(.system(size: 16, design: .monospaced))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(14)
+                                    .background(theme.inset, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                HStack(spacing: 10) {
+                                    Button {
+                                        useDirectory()
+                                    } label: {
+                                        Text("Use Directory")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                            .frame(maxWidth: .infinity, minHeight: 44)
+                                            .background(theme.accent, in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!path.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/"))
+                                    .opacity(path.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") ? 1 : 0.45)
+
+                                    Button {
+                                        model.workspacePath = ""
+                                        dismiss()
+                                    } label: {
+                                        Text("Use Server Default")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(theme.textPrimary)
+                                            .frame(maxWidth: .infinity, minHeight: 44)
+                                            .background(theme.field, in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(16)
+                        }
+
                         if !model.gatewayWorkspaces.isEmpty {
-                            ForEach(model.gatewayWorkspaces, id: \.self) { directory in
-                                directoryRow(directory)
+                            AppSectionTitle("Gateway Workspaces")
+                            AppSettingsCard {
+                                ForEach(Array(model.gatewayWorkspaces.enumerated()), id: \.offset) { index, directory in
+                                    Button {
+                                        model.workspacePath = directory
+                                        dismiss()
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "folder")
+                                                .foregroundStyle(theme.textSecondary)
+                                            Text(directory)
+                                                .font(.system(size: 15, design: .monospaced))
+                                                .foregroundStyle(theme.textPrimary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                            Spacer(minLength: 4)
+                                            if model.workspacePath == directory {
+                                                Image(systemName: "checkmark")
+                                                    .foregroundStyle(theme.accent)
+                                            }
+                                        }
+                                        .padding(.horizontal, 15)
+                                        .frame(minHeight: 52)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    if index < model.gatewayWorkspaces.count - 1 { AppCardDivider() }
+                                }
                             }
                         }
-                        TextField("/path/to/project", text: $path)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Use Directory") {
-                            let value = path.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let updated = ([value] + saved.filter { $0 != value }).prefix(30)
-                            update(Array(updated))
-                            model.workspacePath = value
-                            dismiss()
-                        }
-                        .disabled(!path.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/"))
-                        Button("Use Server Default") { model.workspacePath = ""; dismiss() }
-                    }
-                    if !saved.isEmpty {
-                        Section("Saved Directories") {
-                            ForEach(saved, id: \.self) { directory in
-                                directoryRow(directory)
-                            }
-                            .onDelete { offsets in
-                                update(saved.enumerated().filter { !offsets.contains($0.offset) }.map { $0.element })
+
+                        if !saved.isEmpty {
+                            AppSectionTitle("Saved Directories")
+                            AppSettingsCard {
+                                ForEach(Array(saved.enumerated()), id: \.offset) { index, directory in
+                                    HStack(spacing: 8) {
+                                        Button {
+                                            model.workspacePath = directory
+                                            dismiss()
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                Image(systemName: "clock.arrow.circlepath")
+                                                    .foregroundStyle(theme.textSecondary)
+                                                Text(directory)
+                                                    .font(.system(size: 15, design: .monospaced))
+                                                    .foregroundStyle(theme.textPrimary)
+                                                    .lineLimit(1)
+                                                    .truncationMode(.middle)
+                                                Spacer(minLength: 4)
+                                            }
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        Button {
+                                            removeSaved(directory)
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundStyle(theme.textTertiary)
+                                                .frame(width: 32, height: 44)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Remove")
+                                    }
+                                    .padding(.horizontal, 15)
+                                    .frame(minHeight: 52)
+                                    if index < saved.count - 1 { AppCardDivider() }
+                                }
                             }
                         }
                     }
                 }
+                .padding(.bottom, 24)
             }
-            .navigationTitle("Projects")
-            .doneToolbar()
-            .onAppear { path = model.workspacePath }
+            .scrollIndicators(.hidden)
         }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear { path = model.workspacePath }
+    }
+
+    private func useDirectory() {
+        let value = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        let updated = ([value] + saved.filter { $0 != value }).prefix(30)
+        update(Array(updated))
+        model.workspacePath = value
+        dismiss()
+    }
+
+    private func removeSaved(_ directory: String) {
+        update(saved.filter { $0 != directory })
     }
 
     private func directoryRow(_ directory: String) -> some View {
@@ -236,14 +552,18 @@ struct ProjectView: View {
     private func update(_ values: [String]) {
         var current = paths
         current[serverID] = values
-        if let data = try? JSONEncoder().encode(current) { storedPaths = String(decoding: data, as: UTF8.self) }
+        if let data = try? JSONEncoder().encode(current) {
+            storedPaths = String(decoding: data, as: UTF8.self)
+        }
     }
 }
+
+// MARK: - Models
 
 struct ModelsView: View {
     @ObservedObject var model: WorkspaceModel
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.appTheme) private var theme
     @State private var models: [JSONValue] = []
     @State private var cursor: String?
     @State private var message: String?
@@ -252,10 +572,10 @@ struct ModelsView: View {
     @State private var includeHidden = false
     @State private var scope: String?
 
-    private var palette: ChatPalette { ChatPalette(scheme: scheme) }
     private var selected: JSONValue? {
         models.first { ModelRoute($0) == model.selectedRoute } ?? model.selectedCatalogModel
     }
+
     private var levels: [String] {
         selected?["supportedReasoningEfforts"].array.compactMap { $0["reasoningEffort"].string } ?? []
     }
@@ -271,11 +591,16 @@ struct ModelsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            sheetHeader
-            search
+            AppPageHeader(
+                title: "Models",
+                onBack: { dismiss() },
+                trailingTitle: "Done",
+                onTrailing: { dismiss() }
+            )
+            searchBar
             if !model.providerRoutes.ids.isEmpty {
                 HStack {
-                    Text("Provider").foregroundStyle(.secondary)
+                    Text("Provider").foregroundStyle(theme.textSecondary)
                     Spacer()
                     Menu {
                         ForEach(model.providerRoutes.ids, id: \.self) { id in
@@ -290,13 +615,19 @@ struct ModelsView: View {
                             Image(systemName: "chevron.up.chevron.down").font(.caption2)
                         }
                     }.disabled(loading)
-                }.font(.subheadline).padding(.horizontal, 22).frame(minHeight: 44)
+                }
+                .font(.system(size: 15, weight: .medium))
+                .padding(.horizontal, 24)
+                .frame(minHeight: 44)
             }
             ScrollView {
-                LazyVStack(spacing: 0) {
+                LazyVStack(spacing: 14) {
                     if let message {
-                        Text(message).font(.footnote).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 24)
                     }
                     if let scope, let thread = model.selected, thread.modelProvider != scope {
                         Text("This conversation belongs to another provider. Start a new conversation to switch.")
@@ -314,55 +645,100 @@ struct ModelsView: View {
                             .font(.callout).foregroundStyle(.secondary).padding(20)
                     }
                     if query.isEmpty {
-                        modelButton("Server Default", value: nil, subtitle: nil)
-                        Toggle("Include hidden models", isOn: $includeHidden)
-                            .font(.subheadline)
-                            .padding(.horizontal, 8).padding(.vertical, 6)
+                        AppSettingsCard {
+                            modelButton("Server Default", value: nil, subtitle: nil)
+                        }
+                        AppSettingsCard {
+                            Toggle(isOn: $includeHidden) {
+                                Text("Include hidden models")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(theme.textPrimary)
+                            }
+                            .tint(theme.accent)
+                            .padding(.horizontal, 15)
+                            .frame(minHeight: 52)
                             .disabled(loading)
                             .onChange(of: includeHidden) { _ in Task { await load() } }
+                        }
                     }
                     ForEach(providerGroups, id: \.name) { group in
                         Text(group.name)
-                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 6)
-                        ForEach(group.models, id: \.id) { row in
-                            modelButton(row.title, value: row.id, subtitle: row.title == row.id.model ? nil : row.id.model)
+                            .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 2)
+                        AppSettingsCard {
+                            ForEach(Array(group.models.enumerated()), id: \.offset) { index, row in
+                                modelButton(row.title, value: row.id, subtitle: row.title == row.id.model ? nil : row.id.model)
+                                if index < group.models.count - 1 { AppCardDivider(leading: 15) }
+                            }
                         }
                     }
                     if cursor != nil {
-                        Button("More Models") { Task { await load(more: true) } }
-                            .disabled(loading).font(.subheadline).padding(13)
+                        Button {
+                            Task { await load(more: true) }
+                        } label: {
+                            Text("More Models")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(theme.accent)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(loading)
                     }
                     if loading {
-                        ProgressView().frame(maxWidth: .infinity).padding()
+                        ProgressView().padding(.vertical, 12)
                     } else {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("\(models.count) models returned").font(.caption.weight(.medium))
+                            Text("\(models.count) models returned")
+                                .font(.system(size: 13, weight: .medium))
                             Text("The catalog belongs to the connected server. Missing OpenAI models may require a different configured provider or server. Hidden models may not be usable.")
-                                .font(.caption)
-                            if let server = model.server { Text(server.name).font(.caption) }
+                                .font(.system(size: 12))
+                            if let server = model.server {
+                                Text(server.name).font(.system(size: 12))
+                            }
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.textTertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
+                        .padding(.horizontal, 24)
                     }
                 }
-                .padding(.horizontal, 17)
-                .padding(.bottom, 9)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await load() }
             if !levels.isEmpty { effortPicker.disabled(model.running) }
         }
-        .background(palette.canvas.ignoresSafeArea())
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: model.server?.id) {
             await model.refreshProviders()
             guard !Task.isCancelled else { return }
             scope = model.catalogProvider
             await load()
         }
-        .presentationBackgroundForModels(palette.canvas)
+        .presentationBackgroundForModels(theme.background)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15))
+                .foregroundStyle(theme.textSecondary)
+            TextField("Search Models", text: $query)
+                .font(.system(size: 16))
+                .foregroundStyle(theme.textPrimary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        }
+        .padding(.horizontal, 15)
+        .frame(height: 44)
+        .background(theme.surface, in: Capsule())
+        .overlay { Capsule().stroke(theme.hairline, lineWidth: 0.75) }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 6)
     }
 
     private struct ModelChoice: Identifiable {
@@ -405,33 +781,6 @@ struct ModelsView: View {
         ModelRoute(entry)?.provider.map { providerTitle($0) }
     }
 
-    private var sheetHeader: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Models").font(.system(.title2, design: .default).weight(.semibold)).tracking(-0.45)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button("Done") { dismiss() }
-                .buttonStyle(.plain).font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .frame(minWidth: 44, minHeight: 44)
-        }
-        .padding(.horizontal, 20).padding(.top, 9)
-    }
-
-    private var search: some View {
-        HStack(spacing: 9) {
-            Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(.secondary)
-            TextField("Search Models", text: $query).textInputAutocapitalization(.never).autocorrectionDisabled()
-            if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                    .accessibilityLabel("Clear Search")
-            }
-        }
-        .padding(.horizontal, 15).frame(minHeight: 44)
-        .modifier(ChatControlSurface(shape: Capsule()))
-        .padding(.horizontal, 19).padding(.vertical, 8)
-    }
-
     private func modelButton(_ name: String, value: ModelRoute?, subtitle: String?) -> some View {
         let checked = model.selectedRoute == value
         return Button {
@@ -445,20 +794,26 @@ struct ModelsView: View {
         } label: {
             HStack(spacing: 11) {
                 VStack(alignment: .leading, spacing: 3) {
-                    if value == nil { Text("Server Default").font(.body.weight(.medium)) }
-                    else { Text(name).font(.body.weight(checked ? .semibold : .regular)) }
+                    Text(value == nil ? String(localized: "Server Default") : name)
+                        .font(.system(size: 17, weight: checked ? .semibold : .regular))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(1)
                     if let subtitle {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.textSecondary)
+                            .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
                 if checked {
-                    Image(systemName: "checkmark.circle.fill").font(.headline).foregroundStyle(.primary)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.accent)
                 }
             }
-            .padding(.horizontal, 13).padding(.vertical, 9)
-            .frame(minHeight: 52)
-            .background(checked ? palette.selection : .clear, in: RoundedRectangle(cornerRadius: 13))
+            .padding(.horizontal, 15)
+            .frame(minHeight: 56)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -469,19 +824,23 @@ struct ModelsView: View {
 
     private var effortPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Reasoning Effort").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            ScrollView(.horizontal) {
+            Text("Reasoning Effort")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(theme.textSecondary)
+            ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     effortButton(nil)
                     ForEach(levels, id: \.self) { effortButton($0) }
                 }
             }
-            .scrollIndicators(.hidden)
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.canvas)
-        .overlay(alignment: .top) { Rectangle().fill(palette.hairline).frame(height: 1) }
+        .background(theme.background)
+        .overlay(alignment: .top) {
+            Rectangle().fill(theme.hairline).frame(height: 0.75)
+        }
     }
 
     private func effortButton(_ value: String?) -> some View {
@@ -490,10 +849,11 @@ struct ModelsView: View {
             model.chooseModel(model.preferredModel, effort: value)
         } label: {
             Text(value.map { LocalizedStringKey($0.capitalized) } ?? LocalizedStringKey("Default"))
-                .font(.subheadline.weight(active ? .semibold : .regular))
-                .padding(.horizontal, 16).frame(minHeight: 44)
-                .foregroundStyle(active ? palette.canvas : Color.primary)
-                .background(active ? Color.primary : palette.field, in: Capsule())
+                .font(.system(size: 15, weight: active ? .semibold : .regular))
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .foregroundStyle(active ? Color.white : theme.textPrimary)
+                .background(active ? theme.accent : theme.surface, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -521,8 +881,12 @@ struct ModelsView: View {
             model.mergeModelCatalog(entries, serverID: serverID)
             let next = result["nextCursor"].string
             cursor = next == previousCursor ? nil : next
-            message = more && next != nil && next == previousCursor ? "The server did not advance the model catalog. Update the gateway to enable pagination." : nil
-        } catch { message = error.localizedDescription }
+            message = more && next != nil && next == previousCursor
+                ? "The server did not advance the model catalog. Update the gateway to enable pagination."
+                : nil
+        } catch {
+            message = error.localizedDescription
+        }
     }
 }
 
@@ -534,70 +898,124 @@ private extension View {
     }
 }
 
+// MARK: - Extensions
+
 struct ExtensionsView: View {
     @ObservedObject var model: WorkspaceModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var skills: [JSONValue] = []
     @State private var mcp: [JSONValue] = []
     @State private var skillError: String?
     @State private var mcpError: String?
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Skills") {
-                    if let skillError { Text(skillError).foregroundStyle(.secondary) }
-                    ForEach(Array(skills.enumerated()), id: \.offset) { row in
-                        if let name = row.element["name"].string, let path = row.element["path"].string {
-                            Button {
-                                model.skillMention = .object(["type": .string("skill"), "name": .string(name),
-                                                              "path": .string(path)])
-                                dismiss()
-                            } label: {
-                                HStack(spacing: 12) {
-                                    WorkspaceBadge(symbol: "sparkles")
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(name).font(.body.weight(.medium))
-                                        if let description = row.element["description"].string {
-                                            Text(description).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                                        }
-                                    }
-                                    Spacer(minLength: 4)
-                                    Image(systemName: "plus").foregroundStyle(.primary)
-                                }
-                                .padding(.vertical, 6).contentShape(Rectangle())
-                            }
-                        }
-                    }
-                }
-                Section("MCP Servers") {
-                    if let mcpError { Text(mcpError).foregroundStyle(.secondary) }
-                    ForEach(Array(mcp.enumerated()), id: \.offset) { row in
-                        if let name = row.element["name"].string {
-                            DisclosureGroup(name) {
-                                if let status = row.element["authStatus"].string {
-                                    LabeledContent("Authentication", value: status)
-                                }
-                                if case .object(let tools) = row.element["tools"] {
-                                    ForEach(tools.keys.sorted(), id: \.self) { tool in
+        VStack(spacing: 0) {
+            AppPageHeader(title: "MCP & Skills", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    AppSectionTitle("Skills")
+                    AppSettingsCard {
+                        if let skillError {
+                            Text(skillError)
+                                .font(.system(size: 14))
+                                .foregroundStyle(theme.textSecondary)
+                                .padding(16)
+                        } else if skills.isEmpty {
+                            ProgressView().padding(18)
+                        } else {
+                            ForEach(Array(skills.enumerated()), id: \.offset) { index, row in
+                                if let name = row["name"].string, let path = row["path"].string {
+                                    Button {
+                                        model.skillMention = .object([
+                                            "type": .string("skill"),
+                                            "name": .string(name),
+                                            "path": .string(path)
+                                        ])
+                                        dismiss()
+                                    } label: {
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Text(tool)
-                                            if let description = tools[tool]?["description"].string {
-                                                Text(description).font(.caption).foregroundStyle(.secondary)
+                                            Text(name)
+                                                .font(.system(size: 16, weight: .medium))
+                                                .foregroundStyle(theme.textPrimary)
+                                            if let description = row["description"].string, !description.isEmpty {
+                                                Text(description)
+                                                    .font(.system(size: 13))
+                                                    .foregroundStyle(theme.textSecondary)
+                                                    .lineLimit(2)
                                             }
                                         }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 15)
+                                        .padding(.vertical, 11)
+                                        .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.plain)
+                                    if index < skills.count - 1 { AppCardDivider(leading: 15) }
                                 }
                             }
                         }
                     }
+
+                    AppSectionTitle("MCP Servers")
+                    AppSettingsCard {
+                        if let mcpError {
+                            Text(mcpError)
+                                .font(.system(size: 14))
+                                .foregroundStyle(theme.textSecondary)
+                                .padding(16)
+                        } else if mcp.isEmpty {
+                            ProgressView().padding(18)
+                        } else {
+                            ForEach(Array(mcp.enumerated()), id: \.offset) { index, row in
+                                if let name = row["name"].string {
+                                    DisclosureGroup {
+                                        VStack(alignment: .leading, spacing: 10) {
+                                            if let status = row["authStatus"].string {
+                                                LabeledContent("Authentication", value: status)
+                                                    .font(.system(size: 14))
+                                                    .foregroundStyle(theme.textSecondary)
+                                            }
+                                            if case .object(let tools) = row["tools"] {
+                                                ForEach(tools.keys.sorted(), id: \.self) { tool in
+                                                    VStack(alignment: .leading, spacing: 3) {
+                                                        Text(tool)
+                                                            .font(.system(size: 14, weight: .medium, design: .monospaced))
+                                                            .foregroundStyle(theme.textPrimary)
+                                                        if let description = tools[tool]?["description"].string {
+                                                            Text(description)
+                                                                .font(.system(size: 12))
+                                                                .foregroundStyle(theme.textSecondary)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.top, 8)
+                                        .padding(.leading, 8)
+                                    } label: {
+                                        Text(name)
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundStyle(theme.textPrimary)
+                                    }
+                                    .padding(.horizontal, 15)
+                                    .padding(.vertical, 13)
+                                }
+                                if index < mcp.count - 1 { AppCardDivider(leading: 15) }
+                            }
+                        }
+                    }
                 }
+                .padding(.bottom, 24)
             }
-            .navigationTitle("MCP & Skills")
-            .doneToolbar()
-            .task { await load() }
+            .scrollIndicators(.hidden)
             .refreshable { await load() }
         }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await load() }
     }
 
     private func load() async {
@@ -616,19 +1034,16 @@ struct ExtensionsView: View {
     }
 }
 
+// MARK: - Settings
+
 struct SettingsView: View {
     @ObservedObject var model: WorkspaceModel
     @Environment(\.dismiss) private var dismiss
-    @State private var managingServers = false
-    @Environment(\.colorScheme) private var scheme
-    @AppStorage("theme") private var theme = "system"
-    @AppStorage("accent") private var accent = "blue"
-    @AppStorage("chatBackground") private var chatBackground = ""
-    @AppStorage("compact") private var compact = false
+    @Environment(\.appTheme) private var theme
+    @AppStorage("theme") private var themeMode = "system"
+    @AppStorage("voiceAutoRead") private var voiceAutoRead = false
+    @AppStorage("notifyApprovals") private var notifyApprovals = false
     @AppStorage("appLock") private var appLock = false
-    @State private var importingTheme = false
-    @State private var exportingTheme = false
-    @State private var themeError: String?
     @State private var clearing = false
 
     private var allowsManagement: Bool {
@@ -636,265 +1051,1227 @@ struct SettingsView: View {
             ["settings", "devices", "chatAdapter"].contains { model.mobileCapabilities[$0]?.boolean == true }
     }
 
+    private var appearanceValue: String {
+        switch themeMode {
+        case "light": return String(localized: "Light")
+        case "dark", "black": return String(localized: "Dark")
+        default: return String(localized: "System")
+        }
+    }
+
+    private var voiceValue: String {
+        voiceAutoRead ? String(localized: "On") : String(localized: "Off")
+    }
+
+    private var notificationsValue: String {
+        notifyApprovals ? String(localized: "On") : String(localized: "Off")
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Button { managingServers = true } label: {
-                        HStack {
-                            Label("Servers", systemImage: "server.rack")
-                            Spacer()
-                            if let name = model.server?.name {
-                                Text(name).foregroundStyle(.secondary).lineLimit(1)
-                                StatusDot(connected: model.state == .ready)
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Settings", onBack: { dismiss() })
+            ScrollView {
+                VStack(spacing: 14) {
+                    ServerStatusCard(model: model)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+
+                    AppSettingsCard {
+                        NavigationLink { ServerDetailsView(model: model) } label: {
+                            AppSettingsRow(
+                                title: "Server Details",
+                                systemImage: "server.rack",
+                                iconColors: [appColor(0x66D9E8), appColor(0x45B8D8)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.servers")
+                        AppCardDivider()
+                        NavigationLink { BridgeSettingsView(model: model) } label: {
+                            AppSettingsRow(
+                                title: "Server Management",
+                                systemImage: "slider.horizontal.3",
+                                iconColors: [appColor(0x7AA2F7), appColor(0x4D6FD8)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!allowsManagement)
+                        .opacity(allowsManagement ? 1 : 0.45)
+                        .accessibilityIdentifier("settings.management")
+                    }
+                    if !allowsManagement {
+                        Text("Connect to a compatible Bridge to manage providers and devices.")
+                            .font(.caption)
+                            .foregroundStyle(theme.textTertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 24)
+                    }
+
+                    AppSettingsCard {
+                        NavigationLink { AppearanceView() } label: {
+                            AppSettingsRow(
+                                title: "Appearance",
+                                value: appearanceValue,
+                                systemImage: "paintpalette.fill",
+                                iconColors: [appColor(0xE05AE8), appColor(0xC04AE5)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.theme")
+                        AppCardDivider()
+                        NavigationLink { SessionsSettingsView(model: model) } label: {
+                            AppSettingsRow(
+                                title: "Sessions",
+                                systemImage: "bubble.left.fill",
+                                iconColors: [appColor(0x58AEFF), appColor(0x3D88F5)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        AppCardDivider()
+                        NavigationLink { VoiceSettingsView() } label: {
+                            AppSettingsRow(
+                                title: "Voice",
+                                value: voiceValue,
+                                systemImage: "waveform",
+                                iconColors: [appColor(0x9298FF), appColor(0x7278F0)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        AppCardDivider()
+                        NavigationLink { NotificationsSettingsView() } label: {
+                            AppSettingsRow(
+                                title: "Notifications",
+                                value: notificationsValue,
+                                systemImage: "bell.fill",
+                                iconColors: [appColor(0xFF7878), appColor(0xF05656)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    AppSettingsCard {
+                        NavigationLink { ControlsSettingsView() } label: {
+                            AppSettingsRow(
+                                title: "Controls & Shortcuts",
+                                systemImage: "switch.2",
+                                iconColors: [appColor(0xA6A6AA), appColor(0x7E7E82)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        AppCardDivider()
+                        NavigationLink { AboutView(model: model) } label: {
+                            AppSettingsRow(
+                                title: "About",
+                                systemImage: "info.circle.fill",
+                                iconColors: [appColor(0xAAAAAE), appColor(0x86868A)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        AppCardDivider()
+                        NavigationLink { FeedbackView(model: model) } label: {
+                            AppSettingsRow(
+                                title: "Send Feedback",
+                                systemImage: "text.bubble.fill",
+                                iconColors: [appColor(0x77DB77), appColor(0x50C150)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        AppCardDivider()
+                        NavigationLink { PrivacyPolicyView() } label: {
+                            AppSettingsRow(
+                                title: "Privacy Policy",
+                                systemImage: "hand.raised.fill",
+                                iconColors: [appColor(0x5AA8FF), appColor(0x3A8BF4)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    AppSectionTitle("Privacy & Local Data")
+                    AppSettingsCard {
+                        Toggle(isOn: $appLock) {
+                            Text("Require Device Authentication")
+                                .font(.system(size: 17))
+                                .foregroundStyle(theme.textPrimary)
+                        }
+                        .tint(theme.accent)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 52)
+                        AppCardDivider()
+                        Stepper(value: $model.cacheLimitMB, in: 32...2048, step: 32) {
+                            HStack {
+                                Text("Cache Limit")
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(theme.textPrimary)
+                                Spacer(minLength: 8)
+                                Text("\(model.cacheLimitMB) MB")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(theme.textSecondary)
                             }
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                         }
-                        .frame(minHeight: 36).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink {
-                        BridgeSettingsView(model: model)
-                    } label: {
-                        Label("Server Management", systemImage: "slider.horizontal.3")
-                    }
-                    .disabled(!allowsManagement)
-                } footer: {
-                    if !allowsManagement { Text("Connect to a compatible Bridge to manage providers and devices.") }
-                }
-                Section("Appearance") {
-                    Menu {
-                        themeChoice("System", value: "system")
-                        themeChoice("Light", value: "light")
-                        themeChoice("Dark", value: "dark")
-                        themeChoice("Pure Black", value: "black")
-                    } label: {
-                        HStack {
-                            Label("Theme", systemImage: "circle.lefthalf.filled")
-                            Spacer()
-                            Text(themeLabel).foregroundStyle(.secondary)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption2).foregroundStyle(.tertiary)
+                        .tint(theme.accent)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 52)
+                        .accessibilityIdentifier("settings.cache")
+                        AppCardDivider()
+                        Button(role: .destructive) {
+                            clearing = true
+                        } label: {
+                            Text("Clear Local Cache")
+                                .font(.system(size: 17))
+                                .foregroundStyle(model.server == nil ? theme.textTertiary : theme.destructive)
+                                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                                .padding(.horizontal, 15)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .disabled(model.server == nil)
                     }
-                    .accessibilityIdentifier("settings.theme")
-                    Picker("Accent", selection: $accent) {
-                        Text("Blue").tag("blue")
-                        Text("Purple").tag("purple")
-                        Text("Teal").tag("teal")
-                        if ChatTheme.color(accent) != nil { Text("Custom").tag(accent) }
-                    }
-                    ColorPicker("Custom Accent", selection: Binding(
-                        get: { ChatTheme.color(accent) ?? (accent == "purple" ? .purple : accent == "teal" ? .teal : .blue) },
-                        set: { accent = ChatTheme.hex($0) }
-                    ), supportsOpacity: false)
-                    ColorPicker("Conversation Background", selection: Binding(
-                        get: { ChatTheme.color(chatBackground) ?? ChatPalette(scheme: scheme).canvas },
-                        set: { chatBackground = ChatTheme.hex($0) }
-                    ), supportsOpacity: false)
-                    .disabled(theme == "black")
-                    Toggle(isOn: $compact) { Label("Compact Conversations", systemImage: "text.alignleft") }
-                    DisclosureGroup {
-                        themePreview
-                        Button { importingTheme = true } label: { Label("Import Theme", systemImage: "square.and.arrow.down") }
-                        Button { exportingTheme = true } label: { Label("Export Theme", systemImage: "square.and.arrow.up") }
-                        Button("Reset Appearance") { applyTheme(ChatTheme()) }
-                    } label: { Label("Theme Files", systemImage: "paintpalette") }
-                }
-                Section("Privacy") {
-                    Toggle(isOn: $appLock) { Label("Require Device Authentication", systemImage: "lock") }
-                }
-                Section {
-                    Stepper(value: $model.cacheLimitMB, in: 32...2048, step: 32) {
-                        LabeledContent("Cache Limit", value: "\(model.cacheLimitMB) MB")
-                    }
-                    .accessibilityIdentifier("settings.cache")
-                    Button("Clear Local Cache", role: .destructive) { clearing = true }.disabled(model.server == nil)
-                } footer: {
                     Text("Only the current connection’s local cache is cleared. Drafts, queued messages and server history are kept.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.textTertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 24)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    AppVersionFooter()
                 }
+                .padding(.top, 8)
             }
-            .environment(\.defaultMinListRowHeight, 52)
-            .scrollContentBackground(.hidden)
-            .background(ChatPalette(scheme: scheme).canvas.ignoresSafeArea())
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Done")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    NavigationLink { AboutView(model: model) } label: { Image(systemName: "info.circle") }
-                        .accessibilityLabel("About")
-                }
-            }
-            .sheet(isPresented: $managingServers) { ServerManagementView(model: model) }
-            .confirmationDialog("Clear Local Cache?", isPresented: $clearing, titleVisibility: .visible) {
-                Button("Clear Local Cache", role: .destructive) { model.clearCache() }
-                Button("Cancel", role: .cancel) {}
-            }
-            .fileImporter(isPresented: $importingTheme, allowedContentTypes: [.json]) { result in
-                do {
-                    let url = try result.get()
-                    let opened = url.startAccessingSecurityScopedResource()
-                    defer { if opened { url.stopAccessingSecurityScopedResource() } }
-                    let file = try FileHandle(forReadingFrom: url)
-                    defer { try? file.close() }
-                    applyTheme(try ChatTheme.decode(file.read(upToCount: 16_385) ?? Data()))
-                } catch { themeError = error.localizedDescription }
-            }
-            .fileExporter(isPresented: $exportingTheme,
-                          document: ChatTheme(appearance: theme, accent: accent, background: chatBackground, compact: compact),
-                          contentType: .json, defaultFilename: "Codex-Mobile-Theme.json") { result in
-                if case .failure(let error) = result { themeError = error.localizedDescription }
-            }
-            .alert("Theme Error", isPresented: Binding(
-                get: { themeError != nil }, set: { if !$0 { themeError = nil } }
-            )) {
-                Button("OK", role: .cancel) { themeError = nil }
-            } message: { Text(themeError ?? "") }
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .confirmationDialog("Clear Local Cache?", isPresented: $clearing, titleVisibility: .visible) {
+            Button("Clear Local Cache", role: .destructive) { model.clearCache() }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+// MARK: - Appearance
+
+struct AppearanceView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("theme") private var themeMode = "system"
+    @AppStorage("themePreset") private var themePreset = "system"
+    @AppStorage("accent") private var accent = "blue"
+    @AppStorage("chatBackground") private var chatBackground = ""
+    @AppStorage("compact") private var compact = false
+    @Namespace private var modeHighlight
+    @State private var importingTheme = false
+    @State private var exportingTheme = false
+    @State private var themeError: String?
+
+    private var currentMode: AppearanceMode {
+        switch themeMode {
+        case "light": return .light
+        case "dark", "black": return .dark
+        default: return .system
         }
     }
 
-    private var themePreview: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                TerminalMark(size: 34)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Codex Mobile").font(ChatStyle.heading)
-                    Text(themeLabel).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "arrow.up").font(.body.bold()).foregroundStyle(.white)
-                    .frame(width: 33, height: 33).background(ChatTheme.tint(accent), in: Circle())
-                    .accessibilityHidden(true)
-            }
-            HStack(spacing: 9) {
-                preset("System", theme: ChatTheme())
-                preset("Paper", theme: ChatTheme(appearance: "light", accent: "856336", background: "faf6ee"))
-                preset("Dusk", theme: ChatTheme(appearance: "dark", accent: "b2a2ff", background: "181725"))
-                preset("Pure Black", theme: ChatTheme(appearance: "black", accent: "teal"))
-            }
-            .accessibilityIdentifier("theme.presets")
-        }
-        .padding(16)
-        .environment(\.colorScheme, theme == "black" ? .dark : ChatTheme.contrastingScheme(for: ChatTheme.color(chatBackground)) ?? scheme)
-        .background(theme == "black" ? Color.black : ChatTheme.color(chatBackground) ?? ChatPalette(scheme: scheme).canvas,
-                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    private var currentPreset: AppThemePreset {
+        AppThemePreset(rawValue: themePreset) ?? .system
     }
 
-    private func preset(_ name: LocalizedStringKey, theme value: ChatTheme) -> some View {
-        let selected = theme == value.appearance && accent == value.accent && chatBackground == value.background
-        return Button {
-            let density = compact
-            applyTheme(value)
-            compact = density
-        } label: {
-            VStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(value.appearance == "black" ? Color.black : ChatTheme.color(value.background) ?? Color(uiColor: .secondarySystemBackground))
-                    .frame(height: 38)
-                    .overlay {
-                        if selected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.headline).foregroundStyle(.primary)
-                                .background(.background, in: Circle())
+    var body: some View {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Appearance", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    AppSectionTitle("Mode")
+                    AppSettingsCard {
+                        modeControl
+                            .padding(14)
+                    }
+
+                    AppSectionTitle("Theme")
+                    AppSettingsCard {
+                        NavigationLink { ThemesView() } label: {
+                            themeRow
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.theme")
                     }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.primary : Color.secondary.opacity(0.3), lineWidth: selected ? 2 : 0.5)
+
+                    AppSectionTitle("Customization")
+                    AppSettingsCard {
+                        Toggle(isOn: $compact) {
+                            Text("Compact Conversations")
+                                .font(.system(size: 17))
+                                .foregroundStyle(theme.textPrimary)
+                        }
+                        .tint(theme.accent)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 52)
+                        AppCardDivider()
+                        ColorPicker("Custom Accent", selection: accentBinding, supportsOpacity: false)
+                            .font(.system(size: 17))
+                            .foregroundStyle(theme.textPrimary)
+                            .padding(.horizontal, 15)
+                            .frame(minHeight: 52)
+                            .disabled(themePreset != "system")
+                            .opacity(themePreset == "system" ? 1 : 0.5)
+                        AppCardDivider()
+                        ColorPicker("Conversation Background", selection: backgroundBinding, supportsOpacity: false)
+                            .font(.system(size: 17))
+                            .foregroundStyle(theme.textPrimary)
+                            .padding(.horizontal, 15)
+                            .frame(minHeight: 52)
+                            .disabled(themePreset != "system")
+                            .opacity(themePreset == "system" ? 1 : 0.5)
                     }
-                Text(name).font(.caption2.weight(.medium)).lineLimit(2).multilineTextAlignment(.center)
+
+                    AppSectionTitle("Theme Files")
+                    AppSettingsCard {
+                        Button { importingTheme = true } label: {
+                            AppSettingsRow(title: "Import Theme", showsChevron: false)
+                        }
+                        .buttonStyle(.plain)
+                        AppCardDivider()
+                        Button { exportingTheme = true } label: {
+                            AppSettingsRow(title: "Export Theme", showsChevron: false)
+                        }
+                        .buttonStyle(.plain)
+                        AppCardDivider()
+                        Button { resetAppearance() } label: {
+                            AppSettingsRow(title: "Reset Appearance", showsChevron: false)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.bottom, 24)
             }
-            .frame(maxWidth: .infinity)
+            .scrollIndicators(.hidden)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .fileImporter(isPresented: $importingTheme, allowedContentTypes: [.json]) { result in
+            do {
+                let url = try result.get()
+                let opened = url.startAccessingSecurityScopedResource()
+                defer { if opened { url.stopAccessingSecurityScopedResource() } }
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                applyTheme(try ChatTheme.decode(file.read(upToCount: 16_385) ?? Data()))
+            } catch {
+                themeError = error.localizedDescription
+            }
+        }
+        .fileExporter(
+            isPresented: $exportingTheme,
+            document: ChatTheme(appearance: themeMode, accent: accent, background: chatBackground, compact: compact),
+            contentType: .json,
+            defaultFilename: "Codex-Mobile-Theme.json"
+        ) { result in
+            if case .failure(let error) = result { themeError = error.localizedDescription }
+        }
+        .alert("Theme Error", isPresented: Binding(
+            get: { themeError != nil }, set: { if !$0 { themeError = nil } }
+        )) {
+            Button("OK", role: .cancel) { themeError = nil }
+        } message: {
+            Text(themeError ?? "")
+        }
+    }
+
+    private var modeControl: some View {
+        HStack(spacing: 0) {
+            ForEach(AppearanceMode.allCases) { mode in
+                let selected = currentMode == mode
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        themeMode = mode.rawValue
+                    }
+                } label: {
+                    Text(mode.title)
+                        .font(.system(size: 16, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? selectedModeText : theme.textPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(theme.fieldStrong)
+                                    .padding(3)
+                                    .matchedGeometryEffect(id: "appearanceMode", in: modeHighlight)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("theme.\(mode.rawValue)")
+            }
+        }
+        .padding(.horizontal, 3)
+        .background(theme.field, in: Capsule())
+    }
+
+    private var selectedModeText: Color {
+        theme.scheme == .dark ? .white : theme.textPrimary
+    }
+
+    private var themeRow: some View {
+        HStack(spacing: 12) {
+            Text("Theme")
+                .font(.system(size: 17))
+                .foregroundStyle(theme.textPrimary)
+            Spacer(minLength: 8)
+            ThemeSwatch(colors: currentPreset.swatches)
+            Text(currentPreset.title)
+                .font(.system(size: 17))
+                .foregroundStyle(theme.textSecondary)
+                .lineLimit(1)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(theme.textTertiary)
+        }
+        .padding(.horizontal, 15)
+        .frame(minHeight: 72)
+        .contentShape(Rectangle())
+    }
+
+    private var accentBinding: Binding<Color> {
+        Binding(
+            get: { ChatTheme.color(accent) ?? theme.accent },
+            set: { accent = ChatTheme.hex($0) }
+        )
+    }
+
+    private var backgroundBinding: Binding<Color> {
+        Binding(
+            get: { ChatTheme.color(chatBackground) ?? theme.background },
+            set: { chatBackground = ChatTheme.hex($0) }
+        )
     }
 
     private func applyTheme(_ value: ChatTheme) {
-        theme = value.appearance
+        themeMode = value.appearance == "black" ? "dark" : value.appearance
+        themePreset = "system"
         accent = value.accent
         chatBackground = value.background
         compact = value.compact
     }
-    private var themeLabel: LocalizedStringKey {
-        switch theme {
-        case "dark": "Dark"
-        case "light": "Light"
-        case "black": "Pure Black"
-        default: "System"
-        }
-    }
 
-    private func themeChoice(_ title: LocalizedStringKey, value: String) -> some View {
-        Button {
-            theme = value
-        } label: {
-            if theme == value { Label(title, systemImage: "checkmark") }
-            else { Text(title) }
-        }
-        .accessibilityIdentifier("theme.\(value)")
+    private func resetAppearance() {
+        themeMode = "system"
+        themePreset = "system"
+        accent = "blue"
+        chatBackground = ""
+        compact = false
     }
 }
 
-private struct DoneToolbar: ViewModifier {
+// MARK: - Themes
+
+struct ThemesView: View {
     @Environment(\.dismiss) private var dismiss
-    func body(content: Content) -> some View {
-        content.toolbar {
-            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+    @Environment(\.appTheme) private var theme
+    @AppStorage("themePreset") private var themePreset = "system"
+
+    private var currentPreset: AppThemePreset {
+        AppThemePreset(rawValue: themePreset) ?? .system
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Themes", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ThemePreviewView(preset: currentPreset, scheme: theme.scheme)
+                        .padding(.top, 2)
+                    AppSettingsCard {
+                        ForEach(Array(AppThemePreset.allCases.enumerated()), id: \.offset) { index, preset in
+                            themeRow(preset)
+                            if index < AppThemePreset.allCases.count - 1 {
+                                AppCardDivider(leading: 56)
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func themeRow(_ preset: AppThemePreset) -> some View {
+        let selected = currentPreset == preset
+        return Button {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                themePreset = preset.rawValue
+            }
+        } label: {
+            HStack(spacing: 12) {
+                ThemeSwatch(colors: preset.swatches)
+                Text(preset.title)
+                    .font(.system(size: 18, weight: selected ? .medium : .regular))
+                    .foregroundStyle(theme.textPrimary)
+                Spacer(minLength: 8)
+                if selected {
+                    ZStack {
+                        Circle()
+                            .fill(theme.accent.opacity(0.25))
+                            .frame(width: 24, height: 24)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(theme.accent)
+                    }
+                } else {
+                    Circle()
+                        .stroke(theme.textTertiary.opacity(0.7), lineWidth: 1.5)
+                        .frame(width: 24, height: 24)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 72)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("themePreset.\(preset.rawValue)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct ThemeSwatch: View {
+    let colors: [Color]
+    var size: CGFloat = 16
+
+    var body: some View {
+        HStack(spacing: -size * 0.42) {
+            if colors.count > 0 {
+                Circle()
+                    .fill(colors[0])
+                    .overlay { Circle().stroke(Color.white.opacity(0.14), lineWidth: 0.75) }
+                    .frame(width: size, height: size)
+            }
+            if colors.count > 1 {
+                Circle().fill(colors[1]).frame(width: size, height: size)
+            }
+            if colors.count > 2 {
+                Circle().fill(colors[2]).frame(width: size, height: size)
+            }
+        }
+        .frame(height: size)
+    }
+}
+
+struct ThemePreviewView: View {
+    let preset: AppThemePreset
+    let scheme: ColorScheme
+
+    private enum TokenKind {
+        case plain, keyword, type, string
+    }
+
+    private var palette: ThemePalette {
+        ThemePalette(preset: preset, scheme: scheme)
+    }
+
+    var body: some View {
+        let palette = self.palette
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Spacer(minLength: 60)
+                Text("Help me improve the session screen. Show me what you find and explain the changes.")
+                    .font(.system(size: 17))
+                    .foregroundStyle(palette.userText)
+                    .lineSpacing(4)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .padding(.horizontal, 18)
+
+            FlowLayout(spacing: 4, lineSpacing: 5) {
+                ForEach(Array(previewWords.enumerated()), id: \.offset) { _, word in
+                    if word == "`SessionView.swift`" {
+                        Text("SessionView.swift")
+                            .font(.system(size: 16, weight: .regular, design: .monospaced))
+                            .foregroundStyle(palette.inlineCodeText)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(
+                                palette.inlineCodeBackground,
+                                in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            )
+                    } else {
+                        Text(word)
+                            .font(.system(size: 17))
+                            .foregroundStyle(palette.textPrimary)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+
+            Text("The transcript and composer share the available height, so the keyboard is a useful stress test.")
+                .font(.system(size: 17))
+                .foregroundStyle(palette.textPrimary)
+                .lineSpacing(5)
+                .padding(.horizontal, 20)
+
+            previewCode(palette)
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+    }
+
+    private var previewWords: [String] {
+        ["I", "found", "the", "layout", "issue", "in", "`SessionView.swift`", "."]
+    }
+
+    private func previewCode(_ palette: ThemePalette) -> some View {
+        let lines: [[(String, TokenKind)]] = [
+            [("struct ", .keyword), ("SessionSummary", .type), (": ", .plain), ("Equatable", .type), (" {", .plain)],
+            [("  ", .plain), ("var ", .keyword), ("title", .plain), (": ", .plain), ("String", .type)],
+            [("  ", .plain), ("var ", .keyword), ("isRunning", .plain), (": ", .plain), ("Bool", .type)],
+            [("  ", .plain), ("var ", .keyword), ("detail", .plain), (" = ", .plain), ("\"A deliberately long line", .string)],
+            [("}", .plain)]
+        ]
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(attributed(line, palette: palette))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.codeBackground)
+        .clipped()
+    }
+
+    private func attributed(_ line: [(String, TokenKind)], palette: ThemePalette) -> AttributedString {
+        var output = AttributedString()
+        for (text, kind) in line {
+            var part = AttributedString(text)
+            part.font = .system(size: 15, weight: .regular, design: .monospaced)
+            switch kind {
+            case .plain: part.foregroundColor = palette.codeText
+            case .keyword: part.foregroundColor = palette.codeKeyword
+            case .type: part.foregroundColor = palette.codeType
+            case .string: part.foregroundColor = palette.codeString
+            }
+            output += part
+        }
+        return output
+    }
+}
+
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 4
+    var lineSpacing: CGFloat = 5
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: min(widest, maxWidth), height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxWidth = proposal.width ?? bounds.width
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: bounds.minX + x, y: bounds.minY + y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: size.width, height: size.height)
+            )
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
         }
     }
 }
 
-private extension View {
-    func doneToolbar() -> some View { modifier(DoneToolbar()) }
+// MARK: - Settings Detail Pages
+
+struct SessionsSettingsView: View {
+    @ObservedObject var model: WorkspaceModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+    @AppStorage("historyFilter") private var historyFilterRaw = "recent"
+    @AppStorage("compact") private var compact = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Sessions", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    AppSectionTitle("History Source")
+                    AppSettingsCard {
+                        historyRow("Recent", value: "recent")
+                        AppCardDivider()
+                        historyRow("Archived", value: "archive")
+                        if !model.usesWebGateway {
+                            AppCardDivider()
+                            historyRow("CLI History", value: "cli")
+                        }
+                    }
+
+                    AppSectionTitle("Display")
+                    AppSettingsCard {
+                        Toggle(isOn: $compact) {
+                            Text("Compact Conversations")
+                                .font(.system(size: 17))
+                                .foregroundStyle(theme.textPrimary)
+                        }
+                        .tint(theme.accent)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 52)
+                    }
+
+                    AppSectionTitle("Working Directory")
+                    AppSettingsCard {
+                        NavigationLink { ProjectView(model: model) } label: {
+                            AppSettingsRow(
+                                title: "Working Directory",
+                                value: workingDirectoryLabel,
+                                systemImage: "folder.fill",
+                                iconColors: [appColor(0x59B7FF), appColor(0x3B86F2)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    AppSectionTitle("History")
+                    AppSettingsCard {
+                        Button {
+                            Task {
+                                await model.refreshThreads(
+                                    query: "",
+                                    archived: historyFilterRaw == "archive",
+                                    rootHistory: historyFilterRaw == "cli" && !model.usesWebGateway
+                                )
+                            }
+                        } label: {
+                            AppSettingsRow(
+                                title: "Refresh History",
+                                systemImage: "arrow.clockwise",
+                                iconColors: [appColor(0x9298FF), appColor(0x7278F0)],
+                                showsChevron: false
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Text("Drafts and pinned conversations are stored locally on this device.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.textTertiary)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 16)
+                }
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var workingDirectoryLabel: String {
+        model.workspacePath.isEmpty
+            ? String(localized: "Server Default")
+            : (model.workspacePath as NSString).lastPathComponent
+    }
+
+    private func historyRow(_ title: LocalizedStringKey, value: String) -> some View {
+        let selected = historyFilterRaw == value
+        return Button {
+            historyFilterRaw = value
+        } label: {
+            HStack(spacing: 12) {
+                Text(title)
+                    .font(.system(size: 17, weight: selected ? .medium : .regular))
+                    .foregroundStyle(theme.textPrimary)
+                Spacer(minLength: 8)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                }
+            }
+            .padding(.horizontal, 15)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct VoiceSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+    @AppStorage("voiceAutoRead") private var voiceAutoRead = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Voice", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    AppSectionTitle("Voice")
+                    AppSettingsCard {
+                        Toggle(isOn: $voiceAutoRead) {
+                            Text("Auto-read replies")
+                                .font(.system(size: 17))
+                                .foregroundStyle(theme.textPrimary)
+                        }
+                        .tint(theme.accent)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 52)
+                    }
+                    Text("When enabled, new Codex replies are spoken with the system voice. You can always use the speaker button under a reply, or the waveform button above the composer for dictation.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 14)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+struct NotificationsSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+    @AppStorage("notifyApprovals") private var notifyApprovals = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Notifications", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    AppSectionTitle("Alerts")
+                    AppSettingsCard {
+                        Toggle(isOn: $notifyApprovals) {
+                            Text("Approval Alerts")
+                                .font(.system(size: 17))
+                                .foregroundStyle(theme.textPrimary)
+                        }
+                        .tint(theme.accent)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 52)
+                    }
+                    Text("In-app haptic and visual alerts appear when Codex requests approval. Remote push notifications require a server relay and are not configured.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 14)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+struct ControlsSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Controls & Shortcuts", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    AppSectionTitle("Controls")
+                    AppSettingsCard {
+                        SettingsInfoRow(
+                            title: "New Conversation",
+                            subtitle: "Use the New button in the drawer or the home row.",
+                            systemImage: "square.and.pencil",
+                            iconColors: [appColor(0x58C4F5), appColor(0x3A8FF0)]
+                        )
+                        AppCardDivider()
+                        SettingsInfoRow(
+                            title: "Search",
+                            subtitle: "Open the drawer and tap the magnifying glass.",
+                            systemImage: "magnifyingglass",
+                            iconColors: [appColor(0x9298FF), appColor(0x7278F0)]
+                        )
+                        AppCardDivider()
+                        SettingsInfoRow(
+                            title: "Switch Model",
+                            subtitle: "Tap the model name above the composer.",
+                            systemImage: "slider.horizontal.3",
+                            iconColors: [appColor(0xBD93F9), appColor(0x8E6FE8)]
+                        )
+                        AppCardDivider()
+                        SettingsInfoRow(
+                            title: "Reasoning Effort",
+                            subtitle: "Tap the bolt icon to open or close the effort track.",
+                            systemImage: "bolt.fill",
+                            iconColors: [appColor(0xFFC857), appColor(0xF5A623)]
+                        )
+                        AppCardDivider()
+                        SettingsInfoRow(
+                            title: "Voice Input",
+                            subtitle: "Use the waveform in the top bar or the microphone in the composer.",
+                            systemImage: "waveform",
+                            iconColors: [appColor(0x9298FF), appColor(0x7278F0)]
+                        )
+                        AppCardDivider()
+                        SettingsInfoRow(
+                            title: "Car Mode",
+                            subtitle: "Use the car icon in the top-right pill for large voice controls.",
+                            systemImage: "car.fill",
+                            iconColors: [appColor(0x66D9E8), appColor(0x45B8D8)]
+                        )
+                    }
+
+                    AppSectionTitle("Gestures")
+                    AppSettingsCard {
+                        SettingsInfoRow(
+                            title: "Open Drawer",
+                            subtitle: "Swipe right from the left edge of the screen.",
+                            systemImage: "rectangle.leadinghalf.inset.filled",
+                            iconColors: [appColor(0xA6A6AA), appColor(0x7E7E82)]
+                        )
+                        AppCardDivider()
+                        SettingsInfoRow(
+                            title: "Close Drawer",
+                            subtitle: "Swipe left, or choose a destination.",
+                            systemImage: "rectangle.trailinghalf.inset.filled",
+                            iconColors: [appColor(0xA6A6AA), appColor(0x7E7E82)]
+                        )
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+struct AboutView: View {
+    @ObservedObject var model: WorkspaceModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+    }
+
+    private var build: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "About", onBack: { dismiss() })
+            ScrollView {
+                VStack(spacing: 14) {
+                    AppSettingsCard {
+                        VStack(spacing: 10) {
+                            Image(systemName: "terminal.fill")
+                                .font(.system(size: 30, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 68, height: 68)
+                                .background(
+                                    LinearGradient(
+                                        colors: [theme.accent, theme.accent.opacity(0.72)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                )
+                            Text("Codex Mobile")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
+                            Text("Your Codex. Anywhere.")
+                                .font(.system(size: 15))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 22)
+                    }
+
+                    AppSectionTitle("Application")
+                    AppSettingsCard {
+                        SettingsValueRow(title: "Version", value: version)
+                        AppCardDivider()
+                        SettingsValueRow(title: "Build", value: build)
+                        AppCardDivider()
+                        SettingsValueRow(title: "Minimum iOS", value: "16.0")
+                    }
+
+                    AppSectionTitle("Connection")
+                    AppSettingsCard {
+                        SettingsValueRow(title: "Servers", value: model.server?.name ?? "—")
+                        AppCardDivider()
+                        SettingsValueRow(
+                            title: "Connection Type",
+                            value: model.server == nil ? "—" : (model.usesWebGateway ? "Web Gateway" : "App Server")
+                        )
+                        AppCardDivider()
+                        SettingsValueRow(title: "Catalog Models", value: String(model.availableModels.count))
+                    }
+
+                    AppSettingsCard {
+                        Link(destination: URL(string: "https://github.com/EventHorizon-13/codex-mobile")!) {
+                            AppSettingsRow(
+                                title: "GitHub Repository",
+                                systemImage: "link",
+                                iconColors: [appColor(0xA6A6AA), appColor(0x7E7E82)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Text("Codex Mobile is an independent Codex client.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textTertiary)
+                        .padding(.top, 4)
+                        .padding(.bottom, 16)
+                }
+                .padding(.top, 10)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+struct FeedbackView: View {
+    @ObservedObject var model: WorkspaceModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+    @State private var copied = false
+
+    private var diagnostics: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        let connection = model.server == nil ? "Not connected" : (model.usesWebGateway ? "Web Gateway" : "App Server")
+        return "Codex Mobile \(version) (\(build)) · iOS \(UIDevice.current.systemVersion) · \(connection)"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Send Feedback", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    AppSectionTitle("Links")
+                    AppSettingsCard {
+                        Link(destination: URL(string: "https://github.com/EventHorizon-13/codex-mobile/issues")!) {
+                            AppSettingsRow(
+                                title: "Report an Issue",
+                                systemImage: "exclamationmark.bubble.fill",
+                                iconColors: [appColor(0xFF7878), appColor(0xF05656)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        AppCardDivider()
+                        Link(destination: URL(string: "https://github.com/EventHorizon-13/codex-mobile")!) {
+                            AppSettingsRow(
+                                title: "Source & Releases",
+                                systemImage: "link",
+                                iconColors: [appColor(0x5AA8FF), appColor(0x3A8BF4)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    AppSectionTitle("Diagnostics")
+                    AppSettingsCard {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(diagnostics)
+                                .font(.system(size: 14, design: .monospaced))
+                                .foregroundStyle(theme.textSecondary)
+                                .textSelection(.enabled)
+                            Button {
+                                UIPasteboard.general.string = diagnostics
+                                copied = true
+                            } label: {
+                                Text(copied ? "Copied" : "Copy Diagnostics")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(copied ? theme.textSecondary : theme.accent)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(theme.field, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .task(id: copied) {
+                                guard copied else { return }
+                                do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+                                copied = false
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+struct PrivacyPolicyView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+    @AppStorage("appLock") private var appLock = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppPageHeader(title: "Privacy Policy", onBack: { dismiss() })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    AppSectionTitle("Security")
+                    AppSettingsCard {
+                        Toggle(isOn: $appLock) {
+                            Text("Require Device Authentication")
+                                .font(.system(size: 17))
+                                .foregroundStyle(theme.textPrimary)
+                        }
+                        .tint(theme.accent)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 52)
+                    }
+
+                    policySection(
+                        "Local Data",
+                        "Drafts and pinned conversations are stored only on this device in a local SQLite database. Server credentials are stored in the iOS Keychain."
+                    )
+                    policySection(
+                        "Connections",
+                        "Codex Mobile connects only to the servers you configure. It does not include analytics, advertising SDKs, or third-party tracking."
+                    )
+                    policySection(
+                        "Conversation Content",
+                        "Messages, attachments, and tool output are sent only to your configured Codex server. Data handling on that server follows its own policies."
+                    )
+                    policySection(
+                        "Deleting Data",
+                        "Removing a server deletes its saved credential from Keychain. Deleting the app removes local drafts, pins, and settings from this device."
+                    )
+                }
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(theme.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func policySection(_ title: LocalizedStringKey, _ text: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AppSectionTitle(title)
+            AppSettingsCard {
+                Text(text)
+                    .font(.system(size: 15))
+                    .foregroundStyle(theme.textSecondary)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+// MARK: - Reusable Rows
+
+struct SettingsInfoRow: View {
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
+    var systemImage: String? = nil
+    var iconColors: [Color] = []
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            if let systemImage {
+                AppIconBadge(systemName: systemImage, colors: iconColors)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+struct SettingsValueRow: View {
+    let title: LocalizedStringKey
+    let value: String
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.system(size: 16))
+                .foregroundStyle(theme.textPrimary)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.system(size: 16))
+                .foregroundStyle(theme.textSecondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 15)
+        .frame(minHeight: 52)
+    }
 }
 
 private extension Array where Element: Hashable {
     func uniqued() -> [Element] {
         var seen: Set<Element> = []
         return filter { seen.insert($0).inserted }
-    }
-}
-
-
-private struct AboutView: View {
-    @ObservedObject var model: WorkspaceModel
-    private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
-    }
-    private var build: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                VStack(spacing: 10) {
-                    TerminalMark(size: 76)
-                    Text("Codex Mobile").font(.title2.weight(.semibold))
-                    Text("Your Codex. Anywhere.").font(.subheadline).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 18)
-            }
-            Section("Application") {
-                LabeledContent("Version", value: version)
-                LabeledContent("Build", value: build)
-                LabeledContent("Minimum iOS", value: "16.0")
-            }
-            Section("Connection") {
-                LabeledContent("Servers", value: model.server?.name ?? "—")
-                LabeledContent("Connection Type", value: model.server == nil ? "—" : model.usesWebGateway ? "Web Gateway" : "App Server")
-                LabeledContent("Catalog Models", value: String(model.availableModels.count))
-            }
-            Section {
-                Link("GitHub Repository", destination: URL(string: "https://github.com/EventHorizon-13/codex-mobile")!)
-                Text("Codex Mobile is an independent Codex client.").foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle("About")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

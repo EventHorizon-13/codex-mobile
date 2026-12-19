@@ -1,12 +1,26 @@
 import LocalAuthentication
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 @main
 struct CodexMobileApp: App {
     @StateObject private var model = WorkspaceModel()
+
+    var body: some Scene {
+        WindowGroup {
+            AppRootView(model: model)
+        }
+    }
+}
+
+private struct AppRootView: View {
+    @ObservedObject var model: WorkspaceModel
     @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var systemScheme
     @AppStorage("theme") private var theme = "system"
+    @AppStorage("themePreset") private var themePreset = "system"
+    @AppStorage("accent") private var accent = "blue"
     @AppStorage("chatBackground") private var chatBackground = ""
     @AppStorage("appLock") private var appLock = false
     @State private var unlocked = false
@@ -14,41 +28,91 @@ struct CodexMobileApp: App {
     @State private var lockError: String?
     @State private var suggestedSite: WebSetupLink?
 
-    var body: some Scene {
-        WindowGroup {
-            Group {
-                if appLock && !unlocked {
-                    VStack(spacing: 20) {
-                        TerminalMark(size: 72)
-                        Image(systemName: "lock.fill").font(.headline).foregroundStyle(.secondary)
-                        Text("Codex Mobile Is Locked").font(.title2.weight(.semibold))
-                        Button("Unlock", action: unlock)
-                            .buttonStyle(ActionPill()).frame(maxWidth: 320)
-                            .disabled(authenticating)
-                        if let lockError { Text(lockError).foregroundStyle(.secondary) }
-                    }
-                    .padding()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(uiColor: .systemBackground))
-                } else {
-                    WebLaunchView(model: model, suggestion: $suggestedSite)
-                }
+    private var appearance: AppearanceMode {
+        switch theme {
+        case "light": return .light
+        case "dark", "black": return .dark
+        default: return .system
+        }
+    }
+
+    private var resolvedScheme: ColorScheme {
+        switch appearance {
+        case .light: return .light
+        case .dark: return .dark
+        case .system: return systemScheme
+        }
+    }
+
+    private var palette: ThemePalette {
+        let preset = AppThemePreset(rawValue: themePreset) ?? .system
+        let customAccent: Color? = {
+            guard preset == .system else { return nil }
+            switch accent {
+            case "blue": return nil
+            case "purple": return .purple
+            case "teal": return .teal
+            default: return ChatTheme.color(accent)
             }
-            .preferredColorScheme(theme == "system" ? nil : theme == "light" ? .light : .dark)
-            .tint(Color.primary)
-            .environment(\.chatBackground, theme == "black" ? .black : ChatTheme.color(chatBackground))
-            .onOpenURL { url in
-                // Never start a connection or present a sheet over the app lock.
-                if let candidate = WebSetupLink(url) { suggestedSite = candidate }
-            }
-            .onChange(of: phase) { newPhase in
-                model.setForeground(newPhase == .active)
-                if newPhase == .background { unlocked = false }
-            }
-            .onChange(of: appLock) { enabled in
-                if enabled { unlocked = true }
+        }()
+        let customBackground: Color? = {
+            guard theme != "black", preset == .system else { return nil }
+            return ChatTheme.color(chatBackground)
+        }()
+        return ThemePalette(preset: preset, scheme: resolvedScheme,
+                            customAccent: customAccent, customBackground: customBackground)
+    }
+
+    var body: some View {
+        Group {
+            if appLock && !unlocked {
+                lockedView
+            } else {
+                WebLaunchView(model: model, suggestion: $suggestedSite)
             }
         }
+        .environment(\.appTheme, palette)
+        .environment(\.chatBackground, theme == "black" ? .black : ChatTheme.color(chatBackground))
+        .tint(palette.accent)
+        .preferredColorScheme(appearance == .system ? nil : (appearance == .light ? .light : .dark))
+        .onOpenURL { url in
+            // Never start a connection or present a sheet over the app lock.
+            if let candidate = WebSetupLink(url) { suggestedSite = candidate }
+        }
+        .onChange(of: phase) { newPhase in
+            model.setForeground(newPhase == .active)
+            if newPhase == .background { unlocked = false }
+        }
+        .onChange(of: appLock) { enabled in
+            if enabled { unlocked = true }
+        }
+    }
+
+    private var lockedView: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            TerminalMark(size: 72)
+            Image(systemName: "lock.fill").font(.headline).foregroundStyle(palette.textSecondary)
+            Text("Codex Mobile Is Locked")
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(palette.textPrimary)
+            Button(action: unlock) {
+                Text("Unlock")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 180, height: 50)
+                    .background(palette.accent, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(authenticating)
+            if let lockError {
+                Text(lockError).font(.footnote).foregroundStyle(palette.textSecondary)
+            }
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.background.ignoresSafeArea())
     }
 
     private func unlock() {
