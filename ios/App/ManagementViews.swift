@@ -42,7 +42,6 @@ struct ServerDetailsView: View {
                                 if index < model.servers.count - 1 { AppCardDivider() }
                             }
                         }
-                        .padding(.vertical, 6).contentShape(Rectangle())
                     }
 
                     AppSettingsCard {
