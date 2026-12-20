@@ -6,7 +6,22 @@ const visualReview = process.env.CODEX_VISUAL_REVIEW === '1';
 const id = 'test-web-thread';
 const instance = 'test-instance';
 const cwd = visualReview ? '/fixture/Notes' : '/fixture/project';
-const thread = { id, title: visualReview ? '改进笔记搜索' : 'Existing conversation', cwd, model: 'go:model-a', status: { type: 'idle' } };
+const visualDate = new Date();
+visualDate.setHours(8, 1, 0, 0);
+const thread = {
+  id,
+  title: visualReview ? '改进笔记搜索与本地历史索引的完整方案讨论' : 'Existing conversation',
+  cwd,
+  model: 'go:model-a',
+  status: { type: 'idle' },
+  updatedAt: visualDate.toISOString(),
+};
+const listedThreads = visualReview ? [
+  thread,
+  { ...thread, id: 'visual-thread-2', title: 'CarLife 继续分析' },
+  { ...thread, id: 'visual-thread-3', title: '关机操作' },
+  { ...thread, id: 'visual-thread-4', title: '安装 DeepSeek 联网搜索' },
+] : [thread];
 const user = (key, text) => ({ id: key, type: 'userMessage', content: [{ type: 'text', text }] });
 const assistant = (key, text) => ({ id: key, type: 'agentMessage', text });
 const turns = [{
@@ -21,6 +36,7 @@ if (visualReview) {
       '可以直接用 Foundation 的本地化搜索，不用先把整段文字转成小写。',
       '## 筛选笔记',
       '```swift\nlet matches = notes.filter {\n    $0.title.localizedStandardContains(query)\n}\n```',
+      '1. **本地化匹配**：用 localizedStandardContains 同时忽略大小写和重音。\n2. **索引范围**：只搜索当前服务器已缓存的会话。\n3. **结果截断**：保留命中片段，并限制每条结果显示的行数。',
       '例如搜索 cafe 也能匹配 Café。',
     ].join('\n\n')),
   ];
@@ -158,7 +174,7 @@ server.on('connection', (socket, request) => {
     switch (method) {
     case 'thread:list':
       trace('history-listed');
-      send({ threads: [thread], nextCursor: null }); break;
+      send({ threads: listedThreads, nextCursor: null }); break;
     case 'models:read':
       trace(hasBrowserSession(request) ? 'models-read' : 'native-models-read');
       send({ models }); break;

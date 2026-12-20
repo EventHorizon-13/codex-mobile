@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum AppearanceMode: String, CaseIterable, Identifiable {
     case system, light, dark
@@ -320,9 +321,32 @@ enum ChatStyle {
     static let control: CGFloat = 44
     static let bodyRadius: CGFloat = 18
     static let composerRadius: CGFloat = 28
+    static let composerMinHeight: CGFloat = 64
+    static let drawerMaxWidth: CGFloat = 312
+    static let drawerCornerRadius: CGFloat = 36
+    static let cardRadius: CGFloat = 26
     static let title = Font.system(.title, design: .rounded).weight(.semibold)
     static let heading = Font.system(.headline, design: .rounded)
     static let transition = Animation.interactiveSpring(response: 0.30, dampingFraction: 0.9)
+}
+
+/// Blurred material used before iOS 26, where native Liquid Glass is unavailable.
+struct AppGlassBackdrop: UIViewRepresentable {
+    let dark: Bool
+
+    func makeUIView(context: Context) -> UIVisualEffectView {
+        let view = UIVisualEffectView(effect: UIBlurEffect(style: style))
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIVisualEffectView, context: Context) {
+        view.effect = UIBlurEffect(style: style)
+    }
+
+    private var style: UIBlurEffect.Style {
+        dark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight
+    }
 }
 
 struct TerminalMark: View {

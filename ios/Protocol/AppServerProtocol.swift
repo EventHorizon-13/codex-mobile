@@ -124,6 +124,7 @@ public struct TranscriptItem: Identifiable, Equatable, Sendable {
     public let kind: String
     public var text: String
     public var details: String
+    public var images: [Data] = []
 }
 
 public struct Transcript: Sendable {
@@ -135,13 +136,24 @@ public struct Transcript: Sendable {
     public mutating func upsert(_ item: JSONValue) {
         guard let id = item["id"].string, let kind = item["type"].string else { return }
         let previous = index[id].map { items[$0] }
+        var images: [Data] = []
         let text: String
         let details: String
         switch kind {
         case "userMessage":
-            text = item["content"].array.compactMap { part in
-                part["text"].string ?? part["name"].string ?? (part["type"].string == "image" ? "[Image]" : nil)
-            }.joined(separator: "\n")
+            var parts: [String] = []
+            for part in item["content"].array {
+                if part["type"].string == "image" {
+                    if let image = Self.imageData(from: part) {
+                        images.append(image)
+                    } else {
+                        parts.append(part["name"].string ?? "[Image]")
+                    }
+                } else if let value = part["text"].string ?? part["name"].string, !value.isEmpty {
+                    parts.append(value)
+                }
+            }
+            text = parts.joined(separator: "\n")
             details = ""
         case "reasoning":
             text = item["summary"].array.compactMap(\.string).joined(separator: "\n")
@@ -159,7 +171,23 @@ public struct Transcript: Sendable {
             text = item["text"].string ?? previous?.text ?? ""
             details = previous?.details ?? ""
         }
-        write(TranscriptItem(id: id, kind: kind, text: text, details: details))
+        write(TranscriptItem(id: id, kind: kind, text: text, details: details, images: images))
+    }
+
+    private static func imageData(from part: JSONValue) -> Data? {
+        let candidates = [part["data"].string, part["url"].string,
+                          part["image_url"].string, part["image_url"]["url"].string].compactMap { $0 }
+        for candidate in candidates {
+            var payload = candidate
+            if payload.lowercased().hasPrefix("data:"), let range = payload.range(of: "base64,") {
+                payload = String(payload[range.upperBound...])
+            }
+            guard payload.utf8.count <= 1_500_000,
+                  let decoded = Data(base64Encoded: payload, options: [.ignoreUnknownCharacters]),
+                  !decoded.isEmpty, decoded.count <= 1_000_000 else { continue }
+            return decoded
+        }
+        return nil
     }
 
     public mutating func append(_ delta: String, to id: String, kind: String) {

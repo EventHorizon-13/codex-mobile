@@ -18,19 +18,35 @@ struct MessageRow: View {
     var body: some View {
         switch item.kind {
         case "userMessage":
-            HStack {
-                Spacer(minLength: compact ? 28 : 44)
-                Text(item.text)
-                    .font(.system(size: 17))
-                    .foregroundStyle(theme.userText)
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, compact ? 13 : 16)
-                    .padding(.vertical, compact ? 8 : 12)
-                    .background(theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            VStack(alignment: .leading, spacing: 12) {
+                if !item.images.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(Array(item.images.enumerated()), id: \.offset) { _, data in
+                                if let image = UIImage(data: data) {
+                                    Image(uiImage: image)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 128, height: 128)
+                                        .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        }
+                    }
+                    .accessibilityLabel("Attached Images")
+                }
+                if !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(item.text)
+                        .font(.system(size: 17))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineSpacing(compact ? 3 : 5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityLabel("You: \(item.text)")
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .accessibilityLabel("You: \(item.text)")
+            .frame(maxWidth: .infinity, alignment: .leading)
         case "agentMessage":
             VStack(alignment: .leading, spacing: 3) {
                 richText(item.text)
@@ -153,6 +169,41 @@ struct MessageRow: View {
                     code(text, language: language)
                 case .table(let rows):
                     table(rows)
+                case .orderedList(let items):
+                    orderedList(items)
+                case .bulletList(let items):
+                    bulletList(items)
+                }
+            }
+        }
+    }
+
+    private func orderedList(_ items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(index + 1).")
+                        .font(.system(size: 17))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 22, alignment: .leading)
+                    prose(item)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private func bulletList(_ items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: "•")
+                        .font(.system(size: 17))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 22, alignment: .leading)
+                    prose(item)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }

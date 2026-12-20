@@ -26,7 +26,7 @@ def pair(devices):
 
 
 def extract(group, source, output):
-    expected = {"iphone-touch": ("iphone-touch-history",), "iphone": ("iphone-history", "iphone-history-over-conversation", "iphone-conversation", "iphone-composer", "iphone-attachments", "iphone-permissions"), "web": ("iphone-web-drawer",), "ipad": ("ipad-split",), "disconnected": ("iphone-offline",)}[group]
+    expected = {"iphone-touch": ("iphone-touch-history",), "iphone": ("iphone-history", "iphone-settings", "iphone-history-over-conversation", "iphone-conversation", "iphone-composer", "iphone-attachments", "iphone-permissions"), "web": ("iphone-web-drawer",), "ipad": ("ipad-split",), "disconnected": ("iphone-offline",)}[group]
     # Xcode versions differ in whether the exported filename preserves the attachment name.
     candidates = {file.name: file for file in source.glob("*.png")}
     manifest = source / "manifest.json"

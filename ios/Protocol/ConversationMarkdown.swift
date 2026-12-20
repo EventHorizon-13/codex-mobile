@@ -4,6 +4,7 @@ public enum ConversationMarkdown {
     public enum Block: Equatable, Sendable {
         case paragraph(String), heading(Int, String), code(String, String)
         case quote(String), table([[String]])
+        case orderedList([String]), bulletList([String])
     }
 
     public static func blocks(_ source: String) -> [Block] {
@@ -45,6 +46,26 @@ public enum ConversationMarkdown {
             } else if trimmed.hasPrefix("> ") {
                 flush()
                 blocks.append(.quote(String(trimmed.dropFirst(2))))
+            } else if let item = listItem(trimmed) {
+                flush()
+                var items = [item.text]
+                index += 1
+                while index < rows.count {
+                    let raw = rows[index]
+                    let candidate = raw.trimmingCharacters(in: .whitespaces)
+                    if candidate.isEmpty { break }
+                    if let next = listItem(candidate), next.ordered == item.ordered {
+                        items.append(next.text)
+                        index += 1
+                    } else if raw.first == " " || raw.first == "\t" {
+                        items[items.count - 1] += "\n" + candidate
+                        index += 1
+                    } else {
+                        break
+                    }
+                }
+                blocks.append(item.ordered ? .orderedList(items) : .bulletList(items))
+                continue
             } else if index + 1 < rows.count, line.contains("|"),
                       let separator = cells(rows[index + 1]), !separator.isEmpty,
                       separator.allSatisfy(isDivider), let header = cells(line), header.count == separator.count {
@@ -127,6 +148,20 @@ public enum ConversationMarkdown {
         let hashes = line.prefix(while: { $0 == "#" }).count
         guard (1...6).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
         return (hashes, String(line.dropFirst(hashes + 1)))
+    }
+
+    private static func listItem(_ line: String) -> (ordered: Bool, text: String)? {
+        if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") {
+            let text = String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            return text.isEmpty ? nil : (false, text)
+        }
+        let digits = line.prefix(while: { $0.isASCII && $0.isNumber })
+        guard !digits.isEmpty, digits.count <= 9 else { return nil }
+        let rest = line.dropFirst(digits.count)
+        guard let marker = rest.first, marker == "." || marker == ")",
+              rest.dropFirst().first == " " else { return nil }
+        let text = String(rest.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : (true, text)
     }
 
     private static func cells(_ line: String) -> [String]? {

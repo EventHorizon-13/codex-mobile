@@ -149,34 +149,68 @@ struct WorkspaceView: View {
             openProjects: { show(.projects) },
             openSkills: { show(.extensions) },
             returnToWeb: returnToWeb,
-            readAloud: speak
+            readAloud: speak,
+            openImages: { show(.images) },
+            openMore: { show(.more) }
         )
     }
 
     private var phoneWorkspace: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
-            let base = sidebarPresented ? 0 : -width
-            let offset = min(0, max(-width, base + drawerTranslation))
+            let proposed = width * 0.77
+            let drawerWidth = min(max(width - 58, 0),
+                                  min(ChatStyle.drawerMaxWidth, max(272, proposed)))
+            let base = sidebarPresented ? 0 : -drawerWidth
+            let offset = min(0, max(-drawerWidth, base + drawerTranslation))
+            let progress = max(0, min(1, (offset + drawerWidth) / max(drawerWidth, 1)))
             ZStack(alignment: .leading) {
-                conversation
-                    .allowsHitTesting(!sidebarPresented)
-                    .accessibilityHidden(sidebarPresented)
+                ZStack {
+                    Color(white: 0.105).opacity(progress)
+                    conversation
+                        .colorMultiply(Color(white: 1 - 0.46 * progress))
+                        .blendMode(progress > 0.001 ? .screen : .normal)
+                }
+                .compositingGroup()
+                .clipShape(RoundedRectangle(cornerRadius: progress > 0.001 ? ChatStyle.drawerCornerRadius : 0,
+                                            style: .continuous))
+                .offset(x: drawerWidth * progress)
+                .allowsHitTesting(!sidebarPresented)
+                .accessibilityHidden(sidebarPresented)
+
+                if sidebarPresented {
+                    Button {
+                        setSidebar(false)
+                    } label: {
+                        Color.clear
+                            .frame(width: max(0, width - drawerWidth - 12),
+                                   height: max(0, geometry.size.height - 24))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: drawerWidth, y: 12)
+                    .accessibilityLabel("Close History")
+                    .accessibilityIdentifier("history.close")
+                    .zIndex(1)
+                }
+
                 if !sidebarPresented {
                     Color.clear
                         .frame(width: 26)
                         .contentShape(Rectangle())
-                        .gesture(drawerDrag(width: width))
+                        .gesture(drawerDrag(width: drawerWidth))
                         .padding(.top, 64)
                         .accessibilityHidden(true)
+                        .zIndex(3)
                 }
                 drawer(isPersistent: false)
-                    .frame(width: width)
+                    .frame(width: drawerWidth)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(theme.background.ignoresSafeArea())
                     .offset(x: offset)
                     .allowsHitTesting(sidebarPresented)
                     .accessibilityHidden(!sidebarPresented)
-                    .simultaneousGesture(drawerDrag(width: width))
-                    .shadow(color: .black.opacity(sidebarPresented ? 0.35 : 0), radius: 24, x: 8)
+                    .simultaneousGesture(drawerDrag(width: drawerWidth))
                     .zIndex(2)
             }
         }
@@ -194,13 +228,12 @@ struct WorkspaceView: View {
                 translation = drag.translation.width
             }
             .onEnded { drag in
-                guard !reduceMotion else { return }
                 let horizontalDrag = abs(drag.translation.width) > abs(drag.translation.height) * 1.2
                 guard horizontalDrag else { return }
                 if sidebarPresented {
-                    setSidebar(!(drag.predictedEndTranslation.width < -width * 0.22))
+                    setSidebar(!(drag.translation.width < -width * 0.22))
                 } else if drag.startLocation.x < 26 {
-                    setSidebar(drag.predictedEndTranslation.width > width * 0.25)
+                    setSidebar(drag.translation.width > width * 0.22)
                 }
             }
     }
@@ -218,9 +251,11 @@ struct WorkspaceView: View {
                         }
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("history.local")
-                        .padding(.horizontal, 28)
+                        .padding(.horizontal, 16)
                         .padding(.top, 8)
                     }
+                } else {
+                    drawerHeader
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -233,13 +268,12 @@ struct WorkspaceView: View {
                                     .padding(.top, 8)
                             }
                         } else {
-                            primaryNavigation
-                                .padding(.top, isPersistent ? 16 : 30)
                             pinnedSection
                             chatSection
                         }
                     }
-                    .padding(.bottom, 156)
+                    .padding(.top, isPersistent ? 6 : 0)
+                    .padding(.bottom, 148)
                 }
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.interactively)
@@ -270,90 +304,51 @@ struct WorkspaceView: View {
     }
 
     private var drawerBackground: some View {
-        ZStack {
-            theme.background
-            LinearGradient(
-                colors: [theme.surface.opacity(theme.scheme == .dark ? 0.85 : 0.65), theme.background.opacity(0)],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        }
-        .ignoresSafeArea()
+        theme.background.ignoresSafeArea()
     }
 
-    private var primaryNavigation: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            drawerNavRow("Home") {
-                Image(systemName: "house")
-            } action: {
-                startConversation()
-            }
-            .accessibilityIdentifier("drawer.home")
-
-            drawerNavRow("Dot") {
-                DotGlyph(color: theme.textPrimary)
-            } action: {
-                show(.projects)
-            }
-            .accessibilityIdentifier("drawer.projects")
-
-            drawerNavRow("Codex") {
-                CodexCloudIcon(color: theme.textPrimary)
-            } action: {
-                setSidebar(false)
-                if model.selected == nil, let first = model.threads.first {
-                    Task { await model.open(first) }
-                }
-            }
-            .accessibilityIdentifier("drawer.codex")
-
-            drawerNavRow("Images") {
-                Image(systemName: "photo.on.rectangle.angled")
-            } action: {
-                show(.images)
-            }
-            .accessibilityIdentifier("drawer.images")
-
-            drawerNavRow("More") {
-                GridMoreIcon(color: theme.textPrimary)
-            } action: {
-                show(.more)
-            }
-            .accessibilityIdentifier("drawer.more")
-        }
-        .padding(.horizontal, 28)
-        .padding(.bottom, 14)
+    private var drawerTitle: String {
+        let name = model.server?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? String(localized: "Codex Mobile") : name
     }
 
-    private func drawerNavRow<Icon: View>(
-        _ title: LocalizedStringKey,
-        @ViewBuilder icon: () -> Icon,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 18) {
-                icon()
-                    .font(.system(size: 24, weight: .medium))
+    private var drawerHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(drawerTitle)
+                .font(.system(size: 32, weight: .bold))
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.62)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Button {
+                searchActive = true
+                showingMessages = false
+                search = ""
+                searchFocused = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
-                    .frame(width: 32, height: 32)
-                Text(title)
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary)
-                Spacer(minLength: 0)
+                    .frame(width: 44, height: 44)
             }
-            .frame(height: 56)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .modifier(ChatControlSurface(shape: Circle()))
+            .accessibilityLabel("Search Conversations")
+            .accessibilityIdentifier("history.search")
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
     }
 
     private func sectionHeader(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(theme.textPrimary.opacity(0.82))
-            .padding(.horizontal, 28)
-            .padding(.top, 34)
-            .padding(.bottom, 12)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(theme.textSecondary)
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 8)
     }
 
     @ViewBuilder
@@ -368,12 +363,8 @@ struct WorkspaceView: View {
 
     private var chatSectionHeader: some View {
         HStack(spacing: 4) {
-            Text(chatTitle)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(theme.textPrimary.opacity(0.82))
-            Spacer(minLength: 0)
             Menu {
-                Button("Recent") { selectFilter(.recent) }
+                Button("Recents") { selectFilter(.recent) }
                 Button("Archived") { selectFilter(.archive) }
                 Button("Hidden on This Device") { selectFilter(.hidden) }
                 if !model.usesWebGateway {
@@ -383,18 +374,26 @@ struct WorkspaceView: View {
                     }
                 }
             } label: {
-                Image(systemName: "line.3.horizontal.decrease")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(theme.textSecondary)
-                    .frame(width: 44, height: 40)
-                    .contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    Text(chatTitle)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                    if filter != .recent {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(theme.textTertiary)
+                    }
+                }
+                .frame(minHeight: 40)
+                .contentShape(Rectangle())
             }
             .accessibilityLabel("Filter Conversations")
             .accessibilityIdentifier("history.filter")
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 30)
-        .padding(.bottom, 6)
+        .padding(.horizontal, 20)
+        .padding(.top, pinnedThreads.isEmpty ? 26 : 10)
+        .padding(.bottom, 8)
     }
 
     private func selectFilter(_ next: HistoryFilter) {
@@ -429,7 +428,7 @@ struct WorkspaceView: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(theme.accent)
                         .frame(height: 44)
-                        .padding(.horizontal, 28)
+                        .padding(.horizontal, 20)
                 }
                 .buttonStyle(.plain)
             }
@@ -438,7 +437,7 @@ struct WorkspaceView: View {
 
     private var chatTitle: LocalizedStringKey {
         switch filter {
-        case .recent: "Chats"
+        case .recent: "Recents"
         case .archive: "Archived"
         case .cli: "CLI History"
         case .project: "Current Project"
@@ -456,7 +455,7 @@ struct WorkspaceView: View {
                     .foregroundStyle(theme.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 20)
             .frame(minHeight: 44)
             .accessibilityIdentifier("history.loading")
         } else if filter != .hidden, let error = model.historyListError {
@@ -468,7 +467,7 @@ struct WorkspaceView: View {
                     .frame(minHeight: 40)
                     .accessibilityIdentifier("history.retry")
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 20)
             .padding(.vertical, 4)
         } else if empty {
             Group {
@@ -486,14 +485,25 @@ struct WorkspaceView: View {
             }
             .font(.system(size: 16))
             .foregroundStyle(theme.textSecondary)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 20)
             .padding(.vertical, 10)
             .accessibilityIdentifier("history.empty")
         }
     }
 
+    private var selectedRowFill: Color {
+        theme.scheme == .dark ? Color(white: 0.14) : theme.surface
+    }
+
+    private func threadInitial(_ title: String) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = trimmed.first else { return "·" }
+        return String(first).uppercased()
+    }
+
     private func threadRow(_ thread: ThreadSummary) -> some View {
-        Button {
+        let selected = filter != .hidden && model.selected?.id == thread.id
+        return Button {
             if filter == .hidden {
                 model.unhideThread(thread)
                 return
@@ -504,10 +514,24 @@ struct WorkspaceView: View {
             setSidebar(false)
             Task { await model.open(thread) }
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 11) {
+                Text(threadInitial(thread.title))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        LinearGradient(colors: [Color(white: 0.44), Color(white: 0.25)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.white.opacity(0.20), lineWidth: 0.6)
+                    }
+                    .accessibilityHidden(true)
                 Text(thread.title)
-                    .font(.system(size: 18, weight: model.selected?.id == thread.id ? .medium : .regular))
-                    .foregroundStyle(theme.textPrimary)
+                    .font(.system(size: 18, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? theme.textPrimary : theme.textPrimary.opacity(0.88))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if thread.source == "cli" {
@@ -529,13 +553,16 @@ struct WorkspaceView: View {
                 }
                 if thread.activity == "active" {
                     ProgressView()
-                        .controlSize(.small)
+                        .controlSize(.mini)
                         .tint(theme.accent)
                         .accessibilityLabel("Working")
                 }
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 10)
             .frame(height: 46)
+            .background(selected ? selectedRowFill : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -620,10 +647,9 @@ struct WorkspaceView: View {
             }
             .padding(.horizontal, 14)
             .frame(height: 44)
-            .background(theme.surface, in: Capsule())
-            .overlay { Capsule().stroke(theme.hairline, lineWidth: 0.75) }
+            .modifier(ChatControlSurface(shape: Capsule(), interactive: false))
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.top, 8)
         .padding(.bottom, 6)
     }
@@ -711,7 +737,7 @@ struct WorkspaceView: View {
         .font(.caption)
         .foregroundStyle(theme.textSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 28)
+        .padding(.horizontal, 20)
         .padding(.top, 4)
     }
 
@@ -722,7 +748,7 @@ struct WorkspaceView: View {
                 Label("No conversations found", systemImage: "magnifyingglass")
                     .font(.callout)
                     .foregroundStyle(theme.textSecondary)
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, 20)
                     .padding(.vertical, 10)
             }
             ForEach(hits.indices, id: \.self) { index in
@@ -738,7 +764,7 @@ struct WorkspaceView: View {
                     }
                     .foregroundStyle(theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, 20)
                     .padding(.vertical, 8)
                     .contentShape(Rectangle())
                 }
@@ -750,7 +776,7 @@ struct WorkspaceView: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(theme.accent)
                     .frame(height: 44)
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, 20)
                     .buttonStyle(.plain)
             }
         }
@@ -758,11 +784,11 @@ struct WorkspaceView: View {
 
     private var bottomFade: some View {
         LinearGradient(
-            colors: [theme.background.opacity(0), theme.background.opacity(0.92), theme.background],
+            colors: [theme.background.opacity(0), theme.background.opacity(0.88), theme.background],
             startPoint: .top,
             endPoint: .bottom
         )
-        .frame(height: 132)
+        .frame(height: 126)
         .allowsHitTesting(false)
     }
 
@@ -771,57 +797,38 @@ struct WorkspaceView: View {
             Button {
                 startConversation()
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 9) {
                     Image(systemName: "square.and.pencil")
-                        .font(.system(size: 18, weight: .semibold))
-                    Text("New")
+                        .font(.system(size: 19, weight: .semibold))
+                    Text("New Session")
                         .font(.system(size: 17, weight: .semibold))
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 20)
-                .frame(height: 48)
-                .background(theme.accent, in: Capsule())
-                .shadow(color: theme.accent.opacity(0.25), radius: 10, y: 5)
+                .foregroundStyle(theme.textPrimary)
+                .padding(.horizontal, 18)
+                .frame(height: 50)
+                .modifier(ChatControlSurface(shape: Capsule()))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("history.new")
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 8)
 
-            HStack(spacing: 0) {
-                Button {
-                    searchActive = true
-                    showingMessages = false
-                    search = ""
-                    searchFocused = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                        .frame(width: 46, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Search Conversations")
-                .accessibilityIdentifier("history.search")
-
-                Button {
-                    show(.settings)
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                        .frame(width: 46, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("settings.open")
+            Button {
+                show(.settings)
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .frame(width: 50, height: 50)
             }
-            .padding(.horizontal, 5)
-            .frame(height: 48)
-            .modifier(ChatControlSurface(shape: Capsule(), fill: theme.surface))
+            .buttonStyle(.plain)
+            .modifier(ChatControlSurface(shape: Circle()))
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier("settings.open")
         }
-        .padding(.horizontal, 32)
-        .padding(.bottom, 6)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
     }
 
     private func setSidebar(_ visible: Bool) {
@@ -945,24 +952,60 @@ struct ChatControlSurface<Outline: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
 
+    private var glassRim: some View {
+        shape.stroke(
+            LinearGradient(
+                colors: theme.scheme == .dark
+                    ? [Color.white.opacity(0.22), Color.white.opacity(0.055), Color.white.opacity(0.10)]
+                    : [Color.white.opacity(0.86), Color.black.opacity(0.06)],
+                startPoint: .top,
+                endPoint: .bottom
+            ),
+            lineWidth: 0.75
+        )
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
     func body(content: Content) -> some View {
         if opaque || contrast == .increased {
             content.foregroundStyle(tint == nil ? theme.textPrimary : Color.white)
                 .background(fill ?? tint ?? theme.surface, in: shape)
-                .overlay { shape.stroke(theme.hairline, lineWidth: 0.75).allowsHitTesting(false) }
+                .overlay {
+                    shape.stroke(theme.separator, lineWidth: contrast == .increased ? 1.25 : 0.9)
+                        .allowsHitTesting(false)
+                }
         } else if #available(iOS 26, *) {
             if let tint {
-                content.foregroundStyle(.white).glassEffect(.regular.tint(tint).interactive(), in: shape)
+                content.foregroundStyle(.white)
+                    .glassEffect(.regular.tint(tint).interactive(), in: shape)
+                    .overlay { glassRim }
             } else if interactive {
                 content.glassEffect(.regular.interactive(), in: shape)
+                    .overlay { glassRim }
             } else {
                 content.glassEffect(.regular, in: shape)
+                    .overlay { glassRim }
             }
         } else if let tint {
-            content.foregroundStyle(.white).background(tint, in: shape)
+            content.foregroundStyle(.white)
+                .background(tint, in: shape)
+                .overlay { glassRim }
         } else {
-            content.background(fill ?? theme.surface, in: shape)
-                .overlay { shape.stroke(theme.hairline, lineWidth: 0.75).allowsHitTesting(false) }
+            content.foregroundStyle(theme.textPrimary)
+                .background {
+                    ZStack {
+                        AppGlassBackdrop(dark: theme.scheme == .dark)
+                        if let fill {
+                            fill
+                        } else {
+                            theme.scheme == .dark ? Color.black.opacity(0.34) : Color.white.opacity(0.38)
+                        }
+                    }
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+                }
+                .overlay { glassRim }
         }
     }
 }
@@ -1149,7 +1192,7 @@ struct AppPageHeader: View {
     var body: some View {
         ZStack {
             Text(title)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(theme.textPrimary)
                 .lineLimit(1)
             HStack {
@@ -1163,6 +1206,7 @@ struct AppPageHeader: View {
                     .buttonStyle(.plain)
                     .modifier(ChatControlSurface(shape: Circle()))
                     .accessibilityLabel("Back")
+                    .accessibilityIdentifier("page.back")
                 }
                 Spacer(minLength: 0)
                 if let trailingTitle, let onTrailing {
@@ -1187,8 +1231,8 @@ struct AppPageHeader: View {
         }
         .frame(height: 50)
         .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 6)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
     }
 }
 
@@ -1204,7 +1248,7 @@ struct AppSettingsCard<Content: View>: View {
         VStack(spacing: 0) {
             content
         }
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: ChatStyle.cardRadius, style: .continuous))
         .padding(.horizontal, 16)
     }
 }
@@ -1222,6 +1266,7 @@ struct AppCardDivider: View {
             .fill(theme.hairline)
             .frame(height: 0.75)
             .padding(.leading, leading)
+            .padding(.trailing, 15)
     }
 }
 
@@ -1246,7 +1291,7 @@ struct AppSectionTitle: View {
 struct AppIconBadge: View {
     let systemName: String
     let colors: [Color]
-    var size: CGFloat = 28
+    var size: CGFloat = 30
 
     var body: some View {
         Image(systemName: systemName)
@@ -1255,7 +1300,7 @@ struct AppIconBadge: View {
             .frame(width: size, height: size)
             .background(
                 LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
     }
 }
@@ -1283,9 +1328,12 @@ struct AppSettingsRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             if let systemImage {
-                AppIconBadge(systemName: systemImage, colors: iconColors)
+                AppIconBadge(
+                    systemName: systemImage,
+                    colors: iconColors.isEmpty ? [appColor(0xAAAAAE), appColor(0x86868A)] : iconColors
+                )
             }
             Text(title)
                 .font(.system(size: 17, weight: .regular))
@@ -1302,10 +1350,11 @@ struct AppSettingsRow: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(theme.textTertiary)
+                    .padding(.leading, 1)
             }
         }
         .padding(.horizontal, 15)
-        .frame(minHeight: 52)
+        .frame(minHeight: 64)
         .contentShape(Rectangle())
     }
 }
@@ -1318,9 +1367,9 @@ struct AppVersionFooter: View {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
         Text("Version \(version) (\(build))")
             .font(.system(size: 13))
-            .foregroundStyle(theme.textTertiary)
-            .padding(.top, 4)
-            .padding(.bottom, 16)
+            .foregroundStyle(theme.textTertiary.opacity(0.9))
+            .padding(.top, 8)
+            .padding(.bottom, 18)
     }
 }
 
@@ -1329,8 +1378,8 @@ struct TwoLineMenuIcon: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Capsule().fill(color).frame(width: 16, height: 2.5)
-            Capsule().fill(color).frame(width: 16, height: 2.5).offset(x: 4)
+            Capsule().fill(color).frame(width: 18, height: 2.5)
+            Capsule().fill(color).frame(width: 13, height: 2.5)
         }
         .frame(width: 22, height: 18, alignment: .leading)
     }

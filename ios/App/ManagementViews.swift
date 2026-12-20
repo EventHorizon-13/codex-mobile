@@ -15,6 +15,11 @@ struct ServerDetailsView: View {
     @State private var remove: ServerProfile?
     @State private var error: String?
 
+    private var allowsManagement: Bool {
+        model.state == .ready && !model.usesWebGateway &&
+            ["settings", "devices", "chatAdapter"].contains { model.mobileCapabilities[$0]?.boolean == true }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             AppPageHeader(title: "Servers", onBack: { dismiss() })
@@ -58,6 +63,27 @@ struct ServerDetailsView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Add Server")
+                    }
+
+                    AppSettingsCard {
+                        NavigationLink { BridgeSettingsView(model: model) } label: {
+                            AppSettingsRow(
+                                title: "Server Management",
+                                systemImage: "slider.horizontal.3",
+                                iconColors: [appColor(0x7AA2F7), appColor(0x4D6FD8)]
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!allowsManagement)
+                        .opacity(allowsManagement ? 1 : 0.45)
+                        .accessibilityIdentifier("settings.management")
+                    }
+                    if !allowsManagement {
+                        Text("Connect to a compatible Bridge to manage providers and devices.")
+                            .font(.caption)
+                            .foregroundStyle(theme.textTertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 24)
                     }
 
                     if let profile = model.server {
@@ -241,42 +267,52 @@ struct ServerStatusCard: View {
                 accent: theme.sparkline,
                 connected: model.state == .ready
             )
-            .frame(height: 66)
-            .padding(10)
+            .frame(height: 72)
             .background(theme.inset, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(9)
 
-            HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(model.server?.name ?? String(localized: "No server connected"))
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(1)
-                    Text(serverSubtitle)
-                        .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(theme.textTertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(model.server?.name ?? String(localized: "No server connected"))
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Spacer(minLength: 8)
                 HStack(spacing: 6) {
-                    Image(systemName: model.state == .ready ? "wifi" : "wifi.slash")
+                    Image(systemName: model.state == .offline ? "wifi.slash" : "wifi")
                         .font(.system(size: 13, weight: .semibold))
-                    Text(latencyLabel)
+                    Text(statusLabel)
                         .font(.system(size: 16, weight: .regular))
                 }
                 .foregroundStyle(theme.textSecondary)
                 .fixedSize()
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(model.latencyMs.map { "\($0) ms" } ?? "")
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 18)
+            .padding(.horizontal, 18)
+            .padding(.top, 12)
+
+            Text(serverSubtitle)
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(theme.textTertiary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 18)
+                .padding(.top, 5)
+                .padding(.bottom, 16)
         }
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: ChatStyle.cardRadius, style: .continuous))
     }
 
-    private var latencyLabel: String {
-        guard let latency = model.latencyMs else { return "— ms" }
-        return "\(latency) ms"
+    private var statusLabel: String {
+        if model.state == .offline { return String(localized: "Not connected") }
+        if model.state == .connecting || model.state == .reconnecting { return String(localized: "Unstable") }
+        if let last = model.latencyHistory.last, last > 1200 { return String(localized: "Unstable") }
+        if model.latencyHistory.count >= 3, let last = model.latencyHistory.last,
+           let low = model.latencyHistory.min(), last > max(350, low * 3) {
+            return String(localized: "Unstable")
+        }
+        return String(localized: "Connected")
     }
 
     private var serverSubtitle: String {
@@ -312,49 +348,62 @@ struct LatencySparkline: View {
 
     var body: some View {
         Canvas { context, size in
-            let columns = 56
-            let rows = 8
-            let dx = size.width / CGFloat(columns)
-            let dy = size.height / CGFloat(rows)
+            let columns = 58
+            let rows = 10
+            let horizontalInset: CGFloat = 9
+            let verticalInset: CGFloat = 8
+            let drawableWidth = max(size.width - horizontalInset * 2, 1)
+            let drawableHeight = max(size.height - verticalInset * 2, 1)
+            let dx = drawableWidth / CGFloat(columns)
+            let dy = drawableHeight / CGFloat(rows - 1)
+            let x0 = horizontalInset + dx * 0.5
+            let y0 = verticalInset
 
             for row in 0..<rows {
                 for column in 0..<columns {
-                    let x = (CGFloat(column) + 0.5) * dx
-                    let y = (CGFloat(row) + 0.5) * dy
-                    let rect = CGRect(x: x - 0.85, y: y - 0.85, width: 1.7, height: 1.7)
-                    context.fill(Path(ellipseIn: rect), with: .color(accent.opacity(0.16)))
+                    let x = x0 + CGFloat(column) * dx
+                    let y = y0 + CGFloat(row) * dy
+                    let radius: CGFloat = 0.62
+                    let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+                    context.fill(Path(ellipseIn: rect), with: .color(accent.opacity(0.13)))
                 }
             }
 
-            guard !values.isEmpty else {
-                if connected {
-                    for column in 0..<columns {
-                        let x = (CGFloat(column) + 0.5) * dx
-                        let y = size.height * 0.72
-                        let rect = CGRect(x: x - 1.1, y: y - 1.1, width: 2.2, height: 2.2)
-                        context.fill(Path(ellipseIn: rect), with: .color(accent.opacity(0.45)))
-                    }
+            let baselineRow = 7
+            let baselineY = y0 + CGFloat(baselineRow) * dy
+            let samples: [Double]
+            if values.isEmpty {
+                samples = Array(repeating: 0, count: columns)
+            } else {
+                let sorted = values.sorted()
+                let median = Double(sorted[sorted.count / 2])
+                let peak = Double(values.max() ?? 1)
+                let span = max(peak - median, median * 0.35, 1)
+                let start = max(0, columns - min(values.count, columns))
+                samples = (0..<columns).map { column in
+                    guard column >= start else { return 0 }
+                    let index = min(values.count - 1, column - start)
+                    let delta = max(0, Double(values[index]) - median)
+                    return min(1, max(0, (delta / span - 0.18) / 0.82))
                 }
-                return
             }
 
-            let repeated = (0..<columns).map { Double(values[$0 % values.count]) }
-            let maxValue = max(repeated.max() ?? 1, 1)
-            let minValue = repeated.min() ?? 0
-            let range = max(maxValue - minValue, maxValue * 0.35)
-            let baseline = size.height * 0.84
+            for column in 0..<columns {
+                let x = x0 + CGFloat(column) * dx
+                let rowAlpha = connected ? (column % 7 == 0 ? 0.34 : 0.82) : 0.32
+                let baselineRadius: CGFloat = column % 3 == 0 ? 1.35 : 1.15
+                let baselineRect = CGRect(x: x - baselineRadius, y: baselineY - baselineRadius,
+                                          width: baselineRadius * 2, height: baselineRadius * 2)
+                context.fill(Path(ellipseIn: baselineRect), with: .color(accent.opacity(rowAlpha)))
 
-            for (index, value) in repeated.enumerated() {
-                let normalized = max(0, min(1, (value - minValue) / range))
-                let heightFraction = 0.14 + 0.68 * normalized
-                let x = (CGFloat(index) + 0.5) * dx
-                let topY = size.height * (1 - CGFloat(heightFraction))
-                let steps = max(1, Int((baseline - topY) / max(dy * 0.72, 1)))
-                for step in 0...steps {
-                    let t = CGFloat(step) / CGFloat(max(1, steps))
-                    let y = baseline - (baseline - topY) * t
-                    let alpha = 0.18 + 0.68 * Double(t)
-                    let radius: CGFloat = step == steps ? 2.0 : 1.05
+                let intensity = samples[column]
+                guard connected, intensity > 0.01 else { continue }
+                let maxSteps = baselineRow - 1
+                let steps = max(1, Int((Double(maxSteps) * intensity).rounded()))
+                for step in 1...steps {
+                    let y = baselineY - CGFloat(step) * dy
+                    let radius: CGFloat = step == steps ? 1.85 : 1.12
+                    let alpha = 0.30 + 0.58 * (Double(step) / Double(steps))
                     let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
                     context.fill(Path(ellipseIn: rect), with: .color(accent.opacity(alpha)))
                 }
@@ -1042,13 +1091,6 @@ struct SettingsView: View {
     @AppStorage("theme") private var themeMode = "system"
     @AppStorage("voiceAutoRead") private var voiceAutoRead = false
     @AppStorage("notifyApprovals") private var notifyApprovals = false
-    @AppStorage("appLock") private var appLock = false
-    @State private var clearing = false
-
-    private var allowsManagement: Bool {
-        model.state == .ready && !model.usesWebGateway &&
-            ["settings", "devices", "chatAdapter"].contains { model.mobileCapabilities[$0]?.boolean == true }
-    }
 
     private var appearanceValue: String {
         switch themeMode {
@@ -1070,40 +1112,21 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             AppPageHeader(title: "Settings", onBack: { dismiss() })
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 16) {
                     ServerStatusCard(model: model)
                         .padding(.horizontal, 16)
-                        .padding(.top, 8)
+                        .padding(.top, 4)
 
                     AppSettingsCard {
                         NavigationLink { ServerDetailsView(model: model) } label: {
                             AppSettingsRow(
                                 title: "Server Details",
                                 systemImage: "server.rack",
-                                iconColors: [appColor(0x66D9E8), appColor(0x45B8D8)]
+                                iconColors: [appColor(0x6EE8F3), appColor(0x45BED8)]
                             )
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.servers")
-                        AppCardDivider()
-                        NavigationLink { BridgeSettingsView(model: model) } label: {
-                            AppSettingsRow(
-                                title: "Server Management",
-                                systemImage: "slider.horizontal.3",
-                                iconColors: [appColor(0x7AA2F7), appColor(0x4D6FD8)]
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!allowsManagement)
-                        .opacity(allowsManagement ? 1 : 0.45)
-                        .accessibilityIdentifier("settings.management")
-                    }
-                    if !allowsManagement {
-                        Text("Connect to a compatible Bridge to manage providers and devices.")
-                            .font(.caption)
-                            .foregroundStyle(theme.textTertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 24)
                     }
 
                     AppSettingsCard {
@@ -1112,37 +1135,37 @@ struct SettingsView: View {
                                 title: "Appearance",
                                 value: appearanceValue,
                                 systemImage: "paintpalette.fill",
-                                iconColors: [appColor(0xE05AE8), appColor(0xC04AE5)]
+                                iconColors: [appColor(0xC85CF4), appColor(0xA84DE6)]
                             )
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.theme")
-                        AppCardDivider()
+                        AppCardDivider(leading: 59)
                         NavigationLink { SessionsSettingsView(model: model) } label: {
                             AppSettingsRow(
                                 title: "Sessions",
                                 systemImage: "bubble.left.fill",
-                                iconColors: [appColor(0x58AEFF), appColor(0x3D88F5)]
+                                iconColors: [appColor(0x5CB8FF), appColor(0x3B8DF5)]
                             )
                         }
                         .buttonStyle(.plain)
-                        AppCardDivider()
+                        AppCardDivider(leading: 59)
                         NavigationLink { VoiceSettingsView() } label: {
                             AppSettingsRow(
                                 title: "Voice",
                                 value: voiceValue,
                                 systemImage: "waveform",
-                                iconColors: [appColor(0x9298FF), appColor(0x7278F0)]
+                                iconColors: [appColor(0x9A9BFF), appColor(0x6E7BF6)]
                             )
                         }
                         .buttonStyle(.plain)
-                        AppCardDivider()
+                        AppCardDivider(leading: 59)
                         NavigationLink { NotificationsSettingsView() } label: {
                             AppSettingsRow(
                                 title: "Notifications",
                                 value: notificationsValue,
                                 systemImage: "bell.fill",
-                                iconColors: [appColor(0xFF7878), appColor(0xF05656)]
+                                iconColors: [appColor(0xFF8179), appColor(0xF15756)]
                             )
                         }
                         .buttonStyle(.plain)
@@ -1153,99 +1176,49 @@ struct SettingsView: View {
                             AppSettingsRow(
                                 title: "Controls & Shortcuts",
                                 systemImage: "switch.2",
-                                iconColors: [appColor(0xA6A6AA), appColor(0x7E7E82)]
+                                iconColors: [appColor(0xB1B1B5), appColor(0x85858A)]
                             )
                         }
                         .buttonStyle(.plain)
-                        AppCardDivider()
+                        AppCardDivider(leading: 59)
                         NavigationLink { AboutView(model: model) } label: {
                             AppSettingsRow(
                                 title: "About",
                                 systemImage: "info.circle.fill",
-                                iconColors: [appColor(0xAAAAAE), appColor(0x86868A)]
+                                iconColors: [appColor(0xB6B6BA), appColor(0x8A8A8F)]
                             )
                         }
                         .buttonStyle(.plain)
-                        AppCardDivider()
+                        AppCardDivider(leading: 59)
                         NavigationLink { FeedbackView(model: model) } label: {
                             AppSettingsRow(
                                 title: "Send Feedback",
                                 systemImage: "text.bubble.fill",
-                                iconColors: [appColor(0x77DB77), appColor(0x50C150)]
+                                iconColors: [appColor(0x7CDC74), appColor(0x4FC64D)]
                             )
                         }
                         .buttonStyle(.plain)
-                        AppCardDivider()
-                        NavigationLink { PrivacyPolicyView() } label: {
+                        AppCardDivider(leading: 59)
+                        NavigationLink { PrivacyPolicyView(model: model) } label: {
                             AppSettingsRow(
                                 title: "Privacy Policy",
                                 systemImage: "hand.raised.fill",
-                                iconColors: [appColor(0x5AA8FF), appColor(0x3A8BF4)]
+                                iconColors: [appColor(0x61B4FF), appColor(0x3D8CF4)]
                             )
                         }
                         .buttonStyle(.plain)
                     }
-
-                    AppSectionTitle("Privacy & Local Data")
-                    AppSettingsCard {
-                        Toggle(isOn: $appLock) {
-                            Text("Require Device Authentication")
-                                .font(.system(size: 17))
-                                .foregroundStyle(theme.textPrimary)
-                        }
-                        .tint(theme.accent)
-                        .padding(.horizontal, 15)
-                        .frame(minHeight: 52)
-                        AppCardDivider()
-                        Stepper(value: $model.cacheLimitMB, in: 32...2048, step: 32) {
-                            HStack {
-                                Text("Cache Limit")
-                                    .font(.system(size: 17))
-                                    .foregroundStyle(theme.textPrimary)
-                                Spacer(minLength: 8)
-                                Text("\(model.cacheLimitMB) MB")
-                                    .font(.system(size: 16))
-                                    .foregroundStyle(theme.textSecondary)
-                            }
-                        }
-                        .tint(theme.accent)
-                        .padding(.horizontal, 15)
-                        .frame(minHeight: 52)
-                        .accessibilityIdentifier("settings.cache")
-                        AppCardDivider()
-                        Button(role: .destructive) {
-                            clearing = true
-                        } label: {
-                            Text("Clear Local Cache")
-                                .font(.system(size: 17))
-                                .foregroundStyle(model.server == nil ? theme.textTertiary : theme.destructive)
-                                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                                .padding(.horizontal, 15)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(model.server == nil)
-                    }
-                    Text("Only the current connection’s local cache is cleared. Drafts, queued messages and server history are kept.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.textTertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 24)
-                        .fixedSize(horizontal: false, vertical: true)
 
                     AppVersionFooter()
                 }
                 .padding(.top, 8)
+                .padding(.bottom, 12)
             }
             .scrollIndicators(.hidden)
         }
         .background(theme.background.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .confirmationDialog("Clear Local Cache?", isPresented: $clearing, titleVisibility: .visible) {
-            Button("Clear Local Cache", role: .destructive) { model.clearCache() }
-            Button("Cancel", role: .cancel) {}
-        }
     }
 }
 
@@ -1918,7 +1891,7 @@ struct ControlsSettingsView: View {
                     AppSettingsCard {
                         SettingsInfoRow(
                             title: "New Conversation",
-                            subtitle: "Use the New button in the drawer or the home row.",
+                            subtitle: "Use New Session in the drawer.",
                             systemImage: "square.and.pencil",
                             iconColors: [appColor(0x58C4F5), appColor(0x3A8FF0)]
                         )
@@ -1932,28 +1905,28 @@ struct ControlsSettingsView: View {
                         AppCardDivider()
                         SettingsInfoRow(
                             title: "Switch Model",
-                            subtitle: "Tap the model name above the composer.",
+                            subtitle: "Tap + or ••• to choose a model.",
                             systemImage: "slider.horizontal.3",
                             iconColors: [appColor(0xBD93F9), appColor(0x8E6FE8)]
                         )
                         AppCardDivider()
                         SettingsInfoRow(
                             title: "Reasoning Effort",
-                            subtitle: "Tap the bolt icon to open or close the effort track.",
+                            subtitle: "Open + and choose Reasoning Effort.",
                             systemImage: "bolt.fill",
                             iconColors: [appColor(0xFFC857), appColor(0xF5A623)]
                         )
                         AppCardDivider()
                         SettingsInfoRow(
                             title: "Voice Input",
-                            subtitle: "Use the waveform in the top bar or the microphone in the composer.",
+                            subtitle: "Use the microphone in the composer or choose Voice Input from •••.",
                             systemImage: "waveform",
                             iconColors: [appColor(0x9298FF), appColor(0x7278F0)]
                         )
                         AppCardDivider()
                         SettingsInfoRow(
                             title: "Car Mode",
-                            subtitle: "Use the car icon in the top-right pill for large voice controls.",
+                            subtitle: "Choose Car Mode from the ••• menu for large voice controls.",
                             systemImage: "car.fill",
                             iconColors: [appColor(0x66D9E8), appColor(0x45B8D8)]
                         )
@@ -2154,9 +2127,11 @@ struct FeedbackView: View {
 }
 
 struct PrivacyPolicyView: View {
+    @ObservedObject var model: WorkspaceModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
     @AppStorage("appLock") private var appLock = false
+    @State private var clearing = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -2175,10 +2150,51 @@ struct PrivacyPolicyView: View {
                         .frame(minHeight: 52)
                     }
 
-                    policySection(
-                        "Local Data",
-                        "Drafts and pinned conversations are stored only on this device in a local SQLite database. Server credentials are stored in the iOS Keychain."
-                    )
+                    AppSectionTitle("Local Data")
+                    AppSettingsCard {
+                        Stepper(value: $model.cacheLimitMB, in: 32...2048, step: 32) {
+                            HStack {
+                                Text("Cache Limit")
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(theme.textPrimary)
+                                Spacer(minLength: 8)
+                                Text("\(model.cacheLimitMB) MB")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(theme.textSecondary)
+                            }
+                        }
+                        .tint(theme.accent)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 64)
+                        .accessibilityIdentifier("settings.cache")
+                        AppCardDivider()
+                        Button(role: .destructive) {
+                            clearing = true
+                        } label: {
+                            Text("Clear Local Cache")
+                                .font(.system(size: 17))
+                                .foregroundStyle(model.server == nil ? theme.textTertiary : theme.destructive)
+                                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                                .padding(.horizontal, 15)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(model.server == nil)
+                    }
+                    Text("Only the current connection’s local cache is cleared. Drafts, queued messages and server history are kept.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.textTertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 8)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Drafts and pinned conversations are stored only on this device in a local SQLite database. Server credentials are stored in the iOS Keychain.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(theme.textSecondary)
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 12)
                     policySection(
                         "Connections",
                         "Codex Mobile connects only to the servers you configure. It does not include analytics, advertising SDKs, or third-party tracking."
@@ -2199,6 +2215,10 @@ struct PrivacyPolicyView: View {
         .background(theme.background.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .confirmationDialog("Clear Local Cache?", isPresented: $clearing, titleVisibility: .visible) {
+            Button("Clear Local Cache", role: .destructive) { model.clearCache() }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private func policySection(_ title: LocalizedStringKey, _ text: LocalizedStringKey) -> some View {

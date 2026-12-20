@@ -46,7 +46,7 @@ final class WebConversationTests: XCTestCase {
 
         let composer = app.descendants(matching: .any)["composer.message"].firstMatch
         composer.tap()
-        app.buttons["composer.effort"].tap()
+        app.buttons["composer.actions"].tap()
         let models = app.buttons["composer.models"]
         XCTAssertTrue(models.waitForExistence(timeout: 5))
         models.tap()
@@ -62,15 +62,14 @@ final class WebConversationTests: XCTestCase {
             keyboardIntroduction.tap()
         }
         capture("04-expanded-composer")
-        let effort = app.buttons["composer.effort"]
-        effort.tap()
+        app.buttons["composer.actions"].tap()
+        app.buttons["composer.effort"].tap()
         let high = app.buttons["effort.high"]
         XCTAssertTrue(high.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.keyboards.firstMatch.exists)
         capture("04a-reasoning-control")
         high.tap()
         app.buttons["Return to Message"].tap()
-        XCTAssertTrue(effort.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForGone(high))
         app.buttons["composer.send"].tap()
         XCTAssertTrue(app.staticTexts["Selected model: go:model-b"].waitForExistence(timeout: 10), app.debugDescription)
 
@@ -92,19 +91,20 @@ final class WebConversationTests: XCTestCase {
         history.tap()
         XCTAssertTrue(app.buttons["thread.test-web-thread"].waitForExistence(timeout: 5), app.debugDescription)
         capture("06-dark-history")
-        app.buttons["drawer.codex"].tap()
+        app.buttons["history.close"].tap()
         composer.tap()
         XCTAssertTrue(app.buttons["Dictate Message"].isHittable)
         capture("07-dark-expanded-composer")
-        effort.tap()
+        app.buttons["composer.actions"].tap()
+        app.buttons["composer.effort"].tap()
         XCTAssertTrue(high.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.keyboards.firstMatch.exists)
         capture("08-dark-reasoning-control")
         app.buttons["Return to Message"].tap()
+        app.buttons["composer.actions"].tap()
         app.buttons["Context Usage"].tap()
         XCTAssertTrue(app.staticTexts["85%"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
-        composer.tap()
+        app.buttons["composer.actions"].tap()
         app.buttons["Execution Permissions"].tap()
         XCTAssertTrue(app.staticTexts["workspaceWrite"].waitForExistence(timeout: 5))
     }
@@ -162,10 +162,21 @@ final class VisualReviewTests: XCTestCase {
             XCTAssertLessThanOrEqual(item.frame.maxX, app.frame.maxX - 6, "The drawer clips \(item.identifier) on the right")
         }
         capture("iphone-history")
+
+        tap(app.buttons["settings.open"])
+        let theme = app.descendants(matching: .any)["settings.theme"].firstMatch
+        waitForActionable(theme)
+        XCTAssertTrue(app.staticTexts["Mock"].waitForExistence(timeout: 5))
+        capture("iphone-settings")
+        tap(app.buttons["page.back"])
+        XCTAssertTrue(waitForGone(theme))
+        waitForActionable(history, diagnostic: "iphone-connection-failure")
+
+        history.tap()
+        waitForActionable(row)
+        waitForActionable(home)
         home.tap()
-        let drawerClosed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"), object: home)
-        guard XCTWaiter.wait(for: [drawerClosed], timeout: 12) == .completed else {
+        guard waitForGone(home, timeout: 12) else {
             capture("iphone-connection-failure")
             return XCTFail("The first close action left the drawer on screen")
         }
@@ -174,6 +185,7 @@ final class VisualReviewTests: XCTestCase {
         history.tap()
         waitForActionable(home, diagnostic: "iphone-connection-failure")
         home.tap()
+        XCTAssertTrue(waitForGone(home))
         waitForActionable(history, diagnostic: "iphone-connection-failure")
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.45))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.45))
@@ -202,7 +214,6 @@ final class VisualReviewTests: XCTestCase {
         let send = app.buttons["composer.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 6))
         XCTAssertTrue(send.isHittable && send.isEnabled)
-        XCTAssertTrue(app.buttons["composer.effort"].isHittable)
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Expected the software keyboard")
         XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 2, "Keyboard obscures Send")
@@ -214,26 +225,40 @@ final class VisualReviewTests: XCTestCase {
         XCTAssertTrue(app.buttons["composer.photos"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["composer.files"].isHittable)
         capture("iphone-attachments")
-        // Tap the conversation toolbar, outside the menu, to dismiss without
-        // opening system Photos or sending any real file.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.23)).tap()
-        if !send.isHittable { composer.tap() }
-        let effort = app.buttons["composer.effort"]
-        tap(effort)
+        // Tap the transcript, outside the menu, to dismiss without opening
+        // system Photos or sending any real file.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.28)).tap()
+        XCTAssertTrue(waitForGone(app.buttons["composer.photos"]))
+        waitForActionable(send)
+        tap(add)
         tap(app.buttons["composer.models"])
         tap(app.buttons["Mock B"])
-        tap(button(app, "完成", "Done"))
+        let done = button(app, "完成", "Done")
+        tap(done)
+        XCTAssertTrue(waitForGone(done))
+        waitForActionable(add)
+        tap(add)
+        tap(app.buttons["composer.effort"])
+        waitForActionable(app.buttons["effort.high"])
+        tap(app.buttons["effort.high"])
+        let returnToMessage = app.buttons["Return to Message"]
+        tap(returnToMessage)
+        XCTAssertTrue(waitForGone(returnToMessage))
         if !send.isHittable { composer.tap() }
         waitForActionable(send)
         send.tap()
         let reply = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Selected model: go:model-b")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 12), "Expected the explicit model override to reach the mock gateway")
+        let reasoning = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Reasoning: high")).firstMatch
+        XCTAssertTrue(reasoning.waitForExistence(timeout: 5), "Expected the selected reasoning effort to reach the mock gateway")
         let input = app.descendants(matching: .any)["composer.message"].firstMatch
         tap(input)
         // Confirm the input is focused in the reopened composer (a single
         // tap can otherwise still be consumed by the previous transition).
         input.typeText("Local test draft")
-        tap(app.buttons["composer.permissions"].firstMatch)
+        tap(add)
+        let permissions = app.descendants(matching: .any)["composer.permissions"].firstMatch
+        tap(permissions)
         XCTAssertTrue(app.staticTexts["workspaceWrite"].waitForExistence(timeout: 5))
         capture("iphone-permissions")
     }
@@ -309,7 +334,7 @@ final class VisualReviewTests: XCTestCase {
     @MainActor
     private func openFixture() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-theme", "light", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+        app.launchArguments += ["-theme", "system", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
                                 "--codex-ui-test-gateway", "--codex-visual-review"]
         app.launchEnvironment["CODEX_UI_TEST_GATEWAY"] = "1"
         app.launchEnvironment["CODEX_VISUAL_REVIEW"] = "1"
@@ -339,6 +364,13 @@ final class VisualReviewTests: XCTestCase {
     private func tap(_ element: XCUIElement) {
         waitForActionable(element)
         element.tap()
+    }
+
+    @MainActor
+    private func waitForGone(_ element: XCUIElement, timeout: TimeInterval = 12) -> Bool {
+        let gone = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter.wait(for: [gone], timeout: timeout) == .completed
     }
 
     @MainActor

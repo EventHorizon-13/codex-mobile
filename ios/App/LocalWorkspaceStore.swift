@@ -677,6 +677,7 @@ actor HistoryCache {
 struct ThreadSummary: Identifiable, Equatable, Codable, Sendable {
     let id: String
     var title: String
+    var updatedAt: Date?
     var owner: UUID?
     var source: String?
     let directory: String
@@ -690,6 +691,8 @@ struct ThreadSummary: Identifiable, Equatable, Codable, Sendable {
         self.owner = owner
         source = value["source"].string
         self.id = id
+        updatedAt = Self.date(value["updatedAt"]) ?? Self.date(value["updated_at"])
+            ?? Self.date(value["createdAt"]) ?? Self.date(value["created_at"])
         title = [value["name"].string, value["title"].string, value["preview"].string].compactMap { $0 }
             .first { !$0.isEmpty } ?? "New Conversation"
         directory = value["cwd"].string ?? ""
@@ -697,6 +700,29 @@ struct ThreadSummary: Identifiable, Equatable, Codable, Sendable {
         modelProvider = value["modelProvider"].string
         activity = value["status"]["type"].string
         readOnly = value["readOnly"].boolean == true
+    }
+
+    private static func date(_ value: JSONValue) -> Date? {
+        switch value {
+        case .number(let seconds):
+            return Date(timeIntervalSince1970: epoch(Double(seconds)))
+        case .decimal(let seconds):
+            return Date(timeIntervalSince1970: epoch(seconds))
+        case .string(let text):
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = formatter.date(from: text) { return date }
+            formatter.formatOptions = [.withInternetDateTime]
+            if let date = formatter.date(from: text) { return date }
+            if let seconds = Double(text) { return Date(timeIntervalSince1970: epoch(seconds)) }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    private static func epoch(_ value: Double) -> Double {
+        value > 100_000_000_000 ? value / 1000 : value
     }
 }
 

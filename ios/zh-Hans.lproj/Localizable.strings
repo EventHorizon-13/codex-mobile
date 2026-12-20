@@ -664,3 +664,15 @@
 "Privacy & Local Data" = "隐私与本地数据";
 "No hidden conversations on this device" = "这台设备上没有隐藏的对话";
 "Filter Conversations" = "筛选对话";
+"Recents" = "最近";
+"New Session" = "新建会话";
+"Unstable" = "连接不稳定";
+"Today" = "今天";
+"Yesterday" = "昨天";
+"Attached Images" = "附加图片";
+"The current model does not report reasoning levels." = "当前模型未返回推理强度选项。";
+"Use New Session in the drawer." = "使用抽屉底部的“新建会话”。";
+"Tap + or ••• to choose a model." = "点击 + 或 ••• 选择模型。";
+"Open + and choose Reasoning Effort." = "打开 + 并选择“推理强度”。";
+"Use the microphone in the composer or choose Voice Input from •••." = "使用输入框中的麦克风，或从 ••• 选择“语音输入”。";
+"Choose Car Mode from the ••• menu for large voice controls." = "从 ••• 菜单选择“驾驶模式”以使用大号语音控制。";

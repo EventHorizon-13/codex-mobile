@@ -17,6 +17,7 @@ common=(-project ios/CodexMobile.xcodeproj -scheme CodexMobile -configuration De
         -derivedDataPath "$root/DerivedData" -parallel-testing-enabled NO)
 # Finish booting independently of Xcode's UI-test launch watchdog.
 xcrun simctl bootstatus "$phone" -b
+xcrun simctl ui "$phone" appearance dark
 # Both devices use the same host architecture and simulator runtime.
 xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$phone" \
   ONLY_ACTIVE_ARCH=YES build-for-testing
@@ -79,5 +80,6 @@ capture "$phone" iphone testPhoneConversationAndComposer
 # on the same ephemeral runner. This does not touch any user device.
 xcrun simctl shutdown "$phone" || true
 xcrun simctl bootstatus "$pad" -b
+xcrun simctl ui "$pad" appearance dark
 capture "$pad" ipad testPadSplitConversation
 exit "$status"

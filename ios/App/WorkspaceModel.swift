@@ -1374,10 +1374,15 @@ final class WorkspaceModel: ObservableObject {
             webMessageItem = nil
             if let threadID { adoptWebThread(threadID, title: payload["text"].string ?? "") }
             let text = payload["text"].string ?? ""
-            var content: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]
-            content += payload["attachments"].array.map { attachment in
-                .object(["type": .string(attachment["mimeType"].string?.hasPrefix("image/") == true ? "image" : "file"),
-                         "name": attachment["name"]])
+            var content: [JSONValue] = text.isEmpty ? [] : [.object(["type": .string("text"), "text": .string(text)])]
+            content += payload["attachments"].array.map { attachment -> JSONValue in
+                var part: [String: JSONValue] = [
+                    "type": .string(attachment["mimeType"].string?.hasPrefix("image/") == true ? "image" : "file"),
+                    "name": attachment["name"]
+                ]
+                if let data = attachment["data"].string { part["data"] = .string(data) }
+                else if let url = attachment["url"].string { part["url"] = .string(url) }
+                return .object(part)
             }
             transcript.upsert(.object(["id": .string(id), "type": .string("userMessage"), "content": .array(content)]))
             publishItems()
