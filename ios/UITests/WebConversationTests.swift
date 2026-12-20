@@ -200,6 +200,17 @@ final class VisualReviewTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["composer.actions"].firstMatch.isHittable)
         capture("iphone-conversation")
 
+        // Scroll up a little so the jump button and the glass blur over
+        // transcript text are both exercised on the phone.
+        let dragStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.52))
+        let dragEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.68))
+        dragStart.press(forDuration: 0.05, thenDragTo: dragEnd)
+        let jump = app.buttons["chat.scroll-bottom"]
+        waitForActionable(jump)
+        capture("iphone-conversation-scrolled")
+        jump.tap()
+        XCTAssertTrue(waitForGone(jump))
+
         // Empty landing screens can't show whether the transcript actually
         // blurs through the drawer. Capture the drawer over readable content.
         history.tap()

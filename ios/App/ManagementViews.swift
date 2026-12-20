@@ -267,9 +267,9 @@ struct ServerStatusCard: View {
                 accent: theme.sparkline,
                 connected: model.state == .ready
             )
-            .frame(height: 72)
+            .frame(height: 64)
             .background(theme.inset, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .padding(9)
+            .padding(8)
 
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(model.server?.name ?? String(localized: "No server connected"))
@@ -290,7 +290,7 @@ struct ServerStatusCard: View {
                 .accessibilityValue(model.latencyMs.map { "\($0) ms" } ?? "")
             }
             .padding(.horizontal, 18)
-            .padding(.top, 12)
+            .padding(.top, 10)
 
             Text(serverSubtitle)
                 .font(.system(size: 13, design: .monospaced))
@@ -299,7 +299,7 @@ struct ServerStatusCard: View {
                 .truncationMode(.middle)
                 .padding(.horizontal, 18)
                 .padding(.top, 5)
-                .padding(.bottom, 16)
+                .padding(.bottom, 14)
         }
         .background(theme.surface, in: RoundedRectangle(cornerRadius: ChatStyle.cardRadius, style: .continuous))
     }
@@ -1112,7 +1112,7 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             AppPageHeader(title: "Settings", onBack: { dismiss() })
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
                     ServerStatusCard(model: model)
                         .padding(.horizontal, 16)
                         .padding(.top, 4)

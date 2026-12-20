@@ -156,7 +156,7 @@ struct MessageRow: View {
                 case .paragraph(let text):
                     prose(text)
                 case .heading(let level, let text):
-                    prose(text).font(level == 1 ? .system(size: 22, weight: .semibold) : .system(size: 19, weight: .semibold))
+                    prose(text, size: level == 1 ? 22 : 19, weight: .semibold)
                         .accessibilityAddTraits(.isHeader)
                 case .quote(let text):
                     prose(text)
@@ -215,8 +215,7 @@ struct MessageRow: View {
                 ForEach(rows.indices, id: \.self) { row in
                     GridRow {
                         ForEach(rows[row].indices, id: \.self) { column in
-                            prose(rows[row][column])
-                                .font(row == 0 ? .system(size: 15, weight: .semibold) : .system(size: 15))
+                            prose(rows[row][column], size: 15, weight: row == 0 ? .semibold : .regular)
                                 .padding(.vertical, 8)
                         }
                     }
@@ -241,12 +240,12 @@ struct MessageRow: View {
         return styled
     }
 
-    private func prose(_ text: String) -> some View {
+    private func prose(_ text: String, size: CGFloat = 17, weight: Font.Weight = .regular) -> some View {
         let styled = styledInline(text)
         let formulas = ConversationMarkdown.inlineMath(text)
         return VStack(alignment: .leading, spacing: 6) {
             Text(styled)
-                .font(.system(size: 17))
+                .font(.system(size: size, weight: weight))
                 .foregroundStyle(theme.textPrimary)
                 .lineSpacing(compact ? 3 : 5)
                 .fixedSize(horizontal: false, vertical: true)

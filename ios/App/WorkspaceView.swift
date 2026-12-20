@@ -806,9 +806,10 @@ struct WorkspaceView: View {
                 .foregroundStyle(theme.textPrimary)
                 .padding(.horizontal, 18)
                 .frame(height: 50)
-                .modifier(ChatControlSurface(shape: Capsule()))
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .modifier(ChatControlSurface(shape: Capsule()))
             .accessibilityIdentifier("history.new")
 
             Spacer(minLength: 8)
@@ -1232,7 +1233,7 @@ struct AppPageHeader: View {
         .frame(height: 50)
         .padding(.horizontal, 16)
         .padding(.top, 2)
-        .padding(.bottom, 8)
+        .padding(.bottom, 4)
     }
 }
 
@@ -1354,7 +1355,7 @@ struct AppSettingsRow: View {
             }
         }
         .padding(.horizontal, 15)
-        .frame(minHeight: 64)
+        .frame(minHeight: 54)
         .contentShape(Rectangle())
     }
 }
@@ -1368,8 +1369,8 @@ struct AppVersionFooter: View {
         Text("Version \(version) (\(build))")
             .font(.system(size: 13))
             .foregroundStyle(theme.textTertiary.opacity(0.9))
-            .padding(.top, 8)
-            .padding(.bottom, 18)
+            .padding(.top, 6)
+            .padding(.bottom, 10)
     }
 }
 

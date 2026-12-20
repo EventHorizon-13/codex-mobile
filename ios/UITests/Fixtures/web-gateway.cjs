@@ -37,6 +37,7 @@ if (visualReview) {
       '## 筛选笔记',
       '```swift\nlet matches = notes.filter {\n    $0.title.localizedStandardContains(query)\n}\n```',
       '1. **本地化匹配**：用 localizedStandardContains 同时忽略大小写和重音。\n2. **索引范围**：只搜索当前服务器已缓存的会话。\n3. **结果截断**：保留命中片段，并限制每条结果显示的行数。',
+      '这套索引同时覆盖已归档会话和 CLI 历史，切换服务器时会清空旧结果。',
       '例如搜索 cafe 也能匹配 Café。',
     ].join('\n\n')),
   ];

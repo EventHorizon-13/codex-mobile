@@ -42,9 +42,13 @@ struct ConversationView: View {
         model.selected == nil && model.items.isEmpty && !model.loadingThread
     }
 
+    private var hasChatChrome: Bool {
+        model.state == .ready || model.selected != nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            topBar
+            if hasChatChrome { topBar }
             Group {
                 if showsHome {
                     homeCanvas
@@ -519,6 +523,7 @@ struct ConversationView: View {
                                 .frame(width: 44, height: 44)
                         }
                         .accessibilityLabel("Jump to Latest Message")
+                        .accessibilityIdentifier("chat.scroll-bottom")
                         .buttonStyle(.plain)
                         .modifier(ChatControlSurface(shape: Circle()))
                     }
