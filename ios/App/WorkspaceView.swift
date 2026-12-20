@@ -164,11 +164,12 @@ struct WorkspaceView: View {
             let base = sidebarPresented ? 0 : -drawerWidth
             let offset = min(0, max(-drawerWidth, base + drawerTranslation))
             let progress = max(0, min(1, (offset + drawerWidth) / max(drawerWidth, 1)))
+            let fade = Double(progress)
             ZStack(alignment: .leading) {
                 ZStack {
-                    Color(white: 0.105).opacity(progress)
+                    Color(white: 0.105).opacity(fade)
                     conversation
-                        .colorMultiply(Color(white: 1 - 0.46 * progress))
+                        .colorMultiply(Color(white: 1 - 0.46 * fade))
                         .blendMode(progress > 0.001 ? .screen : .normal)
                 }
                 .compositingGroup()
