@@ -5,7 +5,7 @@ const { WebSocketServer } = require('ws');
 const visualReview = process.env.CODEX_VISUAL_REVIEW === '1';
 const id = 'test-web-thread';
 const instance = 'test-instance';
-const cwd = visualReview ? '/fixture/Notes' : '/fixture/project';
+const cwd = visualReview ? '/fixture/Home' : '/fixture/project';
 const visualDate = new Date();
 visualDate.setHours(8, 1, 0, 0);
 const thread = {

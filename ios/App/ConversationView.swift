@@ -15,7 +15,6 @@ struct ConversationView: View {
     let readAloud: (String) -> Void
     var openImages: () -> Void = {}
     var openMore: () -> Void = {}
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appTheme) private var theme
     @AppStorage("compact") private var compact = false
     @AppStorage("voiceAutoRead") private var voiceAutoRead = false
@@ -256,7 +255,7 @@ struct ConversationView: View {
                     conversationMenuItems
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 19, weight: .bold))
+                        .font(.system(size: 21, weight: .heavy))
                         .foregroundStyle(theme.textPrimary)
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
@@ -505,8 +504,11 @@ struct ConversationView: View {
                             }
                             .accessibilityElement(children: .combine)
                         }
-                        Color.clear.frame(height: 92).id("transcript-bottom")
                     }
+                    Color.clear
+                        .frame(height: 92)
+                        .padding(.top, compact ? 16 : 26)
+                        .id("transcript-bottom")
                 }
                 .frame(maxWidth: ChatStyle.readableWidth)
                 .padding(.horizontal, 18)
@@ -520,6 +522,15 @@ struct ConversationView: View {
                 }
             }
             .coordinateSpace(name: "reader")
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    colors: [theme.background.opacity(0.96), theme.background.opacity(0)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 8)
+                .allowsHitTesting(false)
+            }
             .overlayPreferenceValue(TranscriptBottom.self) { bottom in
                 GeometryReader { viewport in
                     let nearBottom = bottom <= viewport.size.height + 36
@@ -562,8 +573,13 @@ struct ConversationView: View {
                         Spacer(minLength: 0)
                         Button {
                             followTail = true
-                            if reduceMotion { proxy.scrollTo("transcript-bottom", anchor: .bottom) }
-                            else { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("transcript-bottom", anchor: .bottom) } }
+                            pinnedBottom = true
+                            proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(60))
+                                guard followTail else { return }
+                                proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                            }
                         } label: {
                             Image(systemName: "arrow.down")
                                 .font(.system(size: 18, weight: .semibold))
