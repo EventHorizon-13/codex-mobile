@@ -584,12 +584,13 @@ struct ConversationView: View {
                             Image(systemName: "arrow.down")
                                 .font(.system(size: 18, weight: .semibold))
                                 .frame(width: 44, height: 44)
+                                .contentShape(Circle())
                         }
+                        .buttonStyle(.plain)
+                        .modifier(ChatControlSurface(shape: Circle()))
                         .accessibilityLabel("Jump to Latest Message")
                         .accessibilityAddTraits(.isButton)
                         .accessibilityIdentifier("chat.scroll-bottom")
-                        .buttonStyle(.plain)
-                        .modifier(ChatControlSurface(shape: Circle()))
                     }
                     .frame(maxWidth: ChatStyle.readableWidth - 32)
                     .frame(maxWidth: .infinity)

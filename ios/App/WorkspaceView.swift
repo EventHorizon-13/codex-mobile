@@ -332,6 +332,7 @@ struct WorkspaceView: View {
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
                     .frame(width: 44, height: 44)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .modifier(ChatControlSurface(shape: Circle()))
@@ -805,6 +806,7 @@ struct WorkspaceView: View {
                         .foregroundStyle(theme.textPrimary)
                         .padding(.horizontal, 18)
                         .frame(height: 50)
+                        .contentShape(Capsule())
                         .modifier(ChatControlSurface(shape: Capsule()))
                 }
                 .accessibilityLabel("New Session")
