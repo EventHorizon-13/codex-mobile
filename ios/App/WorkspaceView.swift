@@ -562,9 +562,9 @@ struct WorkspaceView: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 46)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(selected ? selectedRowFill : Color.clear,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -612,6 +612,7 @@ struct WorkspaceView: View {
                 }
             }
         }
+        .padding(.horizontal, 10)
     }
 
     private var searchHeader: some View {
