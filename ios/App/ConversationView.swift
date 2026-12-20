@@ -542,6 +542,7 @@ struct ConversationView: View {
                 }
                 .allowsHitTesting(false)
             }
+            .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
                 guard followTail else { return }

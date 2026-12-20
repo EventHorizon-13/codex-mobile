@@ -237,7 +237,7 @@ final class VisualReviewTests: XCTestCase {
         capture("iphone-attachments")
         // Tap the transcript, outside the menu, to dismiss without opening
         // system Photos or sending any real file.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.28)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.18)).tap()
         XCTAssertTrue(waitForGone(app.buttons["composer.photos"]))
         waitForActionable(send)
         tap(add)
