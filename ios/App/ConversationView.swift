@@ -173,6 +173,46 @@ struct ConversationView: View {
         return "\(day) \(date.formatted(date: .omitted, time: .shortened))"
     }
 
+    private enum DelayedRoute {
+        case models, projects, workspace, skills, servers, images, more, carMode
+    }
+
+    private enum DelayedPresentation {
+        case effort, permissions, usage, templates
+    }
+
+    private func openAfterMenu(_ route: DelayedRoute) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            switch route {
+            case .models: openModels()
+            case .projects: openProjects()
+            case .workspace: openWorkspace()
+            case .skills: openSkills()
+            case .servers: openServers()
+            case .images: openImages()
+            case .more: openMore()
+            case .carMode:
+                cancelDictation()
+                composing = false
+                openCarMode()
+            }
+        }
+    }
+
+    private func presentAfterMenu(_ presentation: DelayedPresentation) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard model.state == .ready else { return }
+            switch presentation {
+            case .effort: showsEffort = true
+            case .permissions: showsPermissions = true
+            case .usage: showsUsage = true
+            case .templates: showsTemplates = true
+            }
+        }
+    }
+
     private var topBar: some View {
         ChatGlassGroup(spacing: 8) {
             HStack(spacing: 8) {
@@ -184,6 +224,7 @@ struct ConversationView: View {
                 .buttonStyle(.plain)
                 .modifier(ChatControlSurface(shape: Circle()))
                 .accessibilityLabel("Conversations")
+                .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("chat.history")
 
                 Menu {
@@ -240,43 +281,39 @@ struct ConversationView: View {
                 Label("Read Latest Response Aloud", systemImage: "waveform")
             }
         }
-        Button { openModels() } label: {
+        Button { openAfterMenu(.models) } label: {
             Label("Choose Model", systemImage: "slider.horizontal.3")
         }
-        Button { openProjects() } label: {
+        Button { openAfterMenu(.projects) } label: {
             Label("Projects", systemImage: "folder")
         }
         if model.webWorkspaceForTools != nil {
-            Button { openWorkspace() } label: {
+            Button { openAfterMenu(.workspace) } label: {
                 Label("Files & Changes", systemImage: "folder.badge.gearshape")
             }
         }
-        Button { openSkills() } label: {
+        Button { openAfterMenu(.skills) } label: {
             Label("MCP & Skills", systemImage: "puzzlepiece")
         }
-        Button { openServers() } label: {
+        Button { openAfterMenu(.servers) } label: {
             Label("Servers", systemImage: "server.rack")
         }
-        Button { openImages() } label: {
+        Button { openAfterMenu(.images) } label: {
             Label("Images", systemImage: "photo.on.rectangle.angled")
         }
-        Button { openMore() } label: {
+        Button { openAfterMenu(.more) } label: {
             Label("More", systemImage: "ellipsis.circle")
         }
         Button { toggleDictation() } label: {
             Label(dictation.listening ? "Stop Dictation" : "Voice Input", systemImage: "waveform")
         }
         .accessibilityIdentifier("top.voice")
-        Button {
-            cancelDictation()
-            composing = false
-            openCarMode()
-        } label: {
+        Button { openAfterMenu(.carMode) } label: {
             Label("Car Mode", systemImage: "car")
         }
         .accessibilityIdentifier("top.car")
         if model.contextFraction != nil {
-            Button { showsUsage = true } label: {
+            Button { presentAfterMenu(.usage) } label: {
                 Label("Context Usage", systemImage: "gauge")
             }
             .accessibilityIdentifier("composer.context")
@@ -496,11 +533,21 @@ struct ConversationView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
-                if followTail { proxy.scrollTo("transcript-bottom", anchor: .bottom) }
+                guard followTail else { return }
+                proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(80))
+                    guard followTail else { return }
+                    proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                }
             }
             .onChange(of: model.selected?.id) { _ in followTail = true }
             .onChange(of: model.items) { _ in
-                if followTail {
+                guard followTail else { return }
+                proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(80))
+                    guard followTail else { return }
                     proxy.scrollTo("transcript-bottom", anchor: .bottom)
                 }
             }
@@ -523,6 +570,7 @@ struct ConversationView: View {
                                 .frame(width: 44, height: 44)
                         }
                         .accessibilityLabel("Jump to Latest Message")
+                        .accessibilityAddTraits(.isButton)
                         .accessibilityIdentifier("chat.scroll-bottom")
                         .buttonStyle(.plain)
                         .modifier(ChatControlSurface(shape: Circle()))
@@ -635,7 +683,7 @@ struct ConversationView: View {
     private func openEffortSheet() {
         guard !model.running else { return }
         composing = false
-        showsEffort = true
+        presentAfterMenu(.effort)
     }
 
     private var effortSheet: some View {
@@ -838,7 +886,7 @@ struct ConversationView: View {
                     .disabled(model.state != .ready || model.busy || model.importingAttachment)
             }
             Section {
-                Button(action: openModels) {
+                Button { openAfterMenu(.models) } label: {
                     Label("Choose Model", systemImage: "slider.horizontal.3")
                 }
                 .accessibilityIdentifier("composer.models")
@@ -849,16 +897,16 @@ struct ConversationView: View {
                 .accessibilityIdentifier("composer.effort")
                 .disabled(model.running || model.state != .ready)
                 Button(action: openSkills) { Label("MCP & Skills", systemImage: "puzzlepiece") }
-                Button { showsTemplates = true } label: { Label("My Prompts", systemImage: "bookmark") }
+                Button { presentAfterMenu(.templates) } label: { Label("My Prompts", systemImage: "bookmark") }
                     .accessibilityIdentifier("workspace.prompts")
             }
             Section {
-                Button { showsPermissions = true } label: {
+                Button { presentAfterMenu(.permissions) } label: {
                     Label("Execution Permissions", systemImage: "shield")
                 }
                 .accessibilityIdentifier("composer.permissions")
                 if model.contextFraction != nil {
-                    Button { showsUsage = true } label: {
+                    Button { presentAfterMenu(.usage) } label: {
                         Label("Context Usage", systemImage: "gauge")
                     }
                     .accessibilityIdentifier("composer.context")

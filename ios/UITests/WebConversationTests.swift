@@ -154,6 +154,7 @@ final class VisualReviewTests: XCTestCase {
         waitForActionable(row)
         let home = app.buttons["history.close"]
         waitForActionable(home)
+        capture("iphone-history")
         let new = app.buttons["history.new"].firstMatch
         waitForActionable(new)
         for item in [home, row, new, app.buttons["history.search"], app.buttons["settings.open"]] {
@@ -161,8 +162,6 @@ final class VisualReviewTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(item.frame.minX, app.frame.minX + 6, "The drawer clips \(item.identifier) on the left")
             XCTAssertLessThanOrEqual(item.frame.maxX, app.frame.maxX - 6, "The drawer clips \(item.identifier) on the right")
         }
-        capture("iphone-history")
-
         tap(app.buttons["settings.open"])
         let theme = app.descendants(matching: .any)["settings.theme"].firstMatch
         waitForActionable(theme)
@@ -392,7 +391,7 @@ final class VisualReviewTests: XCTestCase {
         let result = XCTWaiter.wait(for: [ready], timeout: timeout)
         if result != .completed, let diagnostic { capture(diagnostic) }
         if result != .completed {
-            print("Review control exists=\(element.exists), enabled=\(element.isEnabled), hittable=\(element.isHittable), frame=\(element.frame)")
+            print("Review control exists=\(element.exists), enabled=\(element.exists && element.isEnabled), hittable=\(element.exists && element.isHittable)")
         }
         XCTAssertEqual(result, .completed, "Missing actionable element: \(element)")
     }

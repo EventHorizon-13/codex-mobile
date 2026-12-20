@@ -284,6 +284,7 @@ struct WorkspaceView: View {
                 drawerFooter
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.drawer")
         .task(id: historyQuery) {
             hits.removeAll()
@@ -335,6 +336,7 @@ struct WorkspaceView: View {
             .buttonStyle(.plain)
             .modifier(ChatControlSurface(shape: Circle()))
             .accessibilityLabel("Search Conversations")
+            .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("history.search")
         }
         .padding(.horizontal, 20)
@@ -793,39 +795,38 @@ struct WorkspaceView: View {
     }
 
     private var drawerFooter: some View {
-        HStack(spacing: 12) {
-            Button {
-                startConversation()
-            } label: {
-                HStack(spacing: 9) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 19, weight: .semibold))
-                    Text("New Session")
+        ChatGlassGroup(spacing: 10) {
+            HStack(spacing: 12) {
+                Button(action: startConversation) {
+                    Label("New Session", systemImage: "square.and.pencil")
                         .font(.system(size: 17, weight: .semibold))
+                        .imageScale(.large)
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 18)
+                        .frame(height: 50)
+                        .modifier(ChatControlSurface(shape: Capsule()))
                 }
-                .foregroundStyle(theme.textPrimary)
-                .padding(.horizontal, 18)
-                .frame(height: 50)
-                .contentShape(Capsule())
+                .accessibilityLabel("New Session")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("history.new")
+
+                Spacer(minLength: 8)
+
+                Button {
+                    show(.settings)
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(theme.textPrimary)
+                        .frame(width: 50, height: 50)
+                        .contentShape(Circle())
+                }
+                .modifier(ChatControlSurface(shape: Circle()))
+                .accessibilityLabel("Settings")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("settings.open")
             }
             .buttonStyle(.plain)
-            .modifier(ChatControlSurface(shape: Capsule()))
-            .accessibilityIdentifier("history.new")
-
-            Spacer(minLength: 8)
-
-            Button {
-                show(.settings)
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary)
-                    .frame(width: 50, height: 50)
-            }
-            .buttonStyle(.plain)
-            .modifier(ChatControlSurface(shape: Circle()))
-            .accessibilityLabel("Settings")
-            .accessibilityIdentifier("settings.open")
         }
         .padding(.horizontal, 14)
         .padding(.top, 10)
